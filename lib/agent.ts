@@ -161,9 +161,9 @@ export async function runAgent(
         return `Searched ${what} in ${where}${cap}${n != null ? ` — ${n} safe place${n === 1 ? "" : "s"} found` : ""}`;
       }
       case "get_menu": {
-        const rn = result?.restaurant?.name || args.restaurant_id;
+        const rn = result?.restaurant?.name;
         const safe = result?.dishes?.filter((d: any) => d.safe_for_you !== false).length;
-        return `Checked the menu at ${rn}${safe != null ? ` — ${safe} dishes safe for you` : ""}`;
+        return rn ? `Checked the menu at ${rn}${safe != null ? ` — ${safe} dishes safe for you` : ""}` : "Checking the menu for dishes safe for you…";
       }
       case "add_to_cart":
         return result?.added
