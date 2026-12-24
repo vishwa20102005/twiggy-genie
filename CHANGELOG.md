@@ -1,0 +1,56 @@
+# Changelog
+
+All notable changes to Twiggy Genie are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- Product documentation: `LICENSE` (MIT), `SECURITY.md`, `CONTRIBUTING.md`,
+  this changelog, architecture decision records in `ARCHITECTURE.md`, and an
+  expanded `README.md` (badges, API reference, MCP client configuration,
+  environment table, limitations) and `CODE_WALKTHROUGH.md`.
+
+## [1.0.0] — 2026-12-24
+
+First complete release for India AI Open, Round 2 (AI Engineer — Build).
+
+### Added
+- **Commerce API** — search/browse 120 restaurants and 3,000 dishes from the
+  provided dataset (ids `R001`/`D0001` preserved), menus with per-dish
+  `safe_for_you` marking, carts, order preview/place/track/cancel, and an
+  order-status simulator (PLACED → DELIVERED, ~1 step/minute).
+- **MCP server** — remote Streamable HTTP at `/mcp` with per-user Bearer
+  auth and 8 typed tools: `search_restaurants`, `get_menu`, `add_to_cart`,
+  `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+- **Genie web agent** — streaming chat (SSE) with visible tool-call trace,
+  live cart, Genie Guard safety audit, "Why this dish?" explainability,
+  voice ordering, and English/Hindi/Tamil/Telugu/Kannada UI + replies.
+- **Product UI** — Chat, Browse, Favourites, Orders and Profile tabs;
+  cuisine/veg/price/rating/city filters; full-menu modal with diet/allergen
+  badges; localStorage-persisted favourites, order history and profile;
+  toasts, skeletons, empty/error states, keyboard shortcuts, accessible
+  landmarks/focus; installable PWA (manifest + icons); live `/metrics`
+  dashboard.
+- **Guardrails in code** — allergen and diet enforcement, signed
+  confirmation ids required before ordering, ₹2,000 high-value
+  re-confirmation, closed-restaurant refusal, and prompt-injection
+  sanitization of restaurant descriptions.
+- **Backend hardening** — zod validation for all REST/MCP inputs, typed
+  error envelope (`{error:{code,message,request_id,details?}}`), structured
+  JSON logging with request ids and secret redaction, in-memory rate limits
+  with `X-RateLimit-*` headers, security/cache headers, CORS on `/mcp`,
+  `GET /api/health`, `GET /api/metrics`, `GET /api/openapi.json`
+  (OpenAPI 3.1 with MCP tools under `x-mcp-tools`), and a repository layer
+  (`lib/repo/`) with a documented Postgres swap path.
+- **Quality gates** — ESLint, strict TypeScript, Prettier, dataset
+  validation, 21 HTTP/MCP integration tests, a 40-intent eval harness
+  (39/40 task success, 0 constraint violations), and GitHub Actions CI
+  (`.github/workflows/ci.yml`) running lint → typecheck → validate-data →
+  build → tests → eval smoke.
+
+### Known limitations
+- In-memory/serverless state: no database yet; signed self-contained ids
+  keep the order flow working across instances, but accounts and history do
+  not persist across cold starts. See `README.md` and `lib/repo/README.md`.

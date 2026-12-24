@@ -1,40 +1,156 @@
 # 🧞 Twiggy Genie — order food from any AI assistant, over MCP
 
+[![CI](https://github.com/vishwa20102005/twiggy-genie/actions/workflows/ci.yml/badge.svg)](https://github.com/vishwa20102005/twiggy-genie/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
+[![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-blue.svg)](#mcp-server)
+[![Evals](https://img.shields.io/badge/evals-39%2F40%20%C2%B7%200%20violations-success.svg)](#eval-results)
+
 India AI Open · Round 2 · AI Engineer (Build).
 
-> **🌐 Live demo:** https://twiggy-genie-eight-theta.vercel.app
-> **MCP endpoint:** `https://twiggy-genie-eight-theta.vercel.app/mcp` (Streamable HTTP, Bearer auth)
-> **Eval token:** `POST https://twiggy-genie-eight-theta.vercel.app/api/eval/token`
-> **Live eval verified 2026-12-24:** 39/40 intents passed, 0 constraint violations (avg 3.9 tool calls, ~610 ms, ₹0).
+**Order food from any AI assistant — with safety enforced by code, not by a
+prompt.** Twiggy Genie is one Next.js app containing a commerce backend, a
+remote [Model Context Protocol](https://modelcontextprotocol.io) server any
+MCP client can order through, and a multilingual web agent ("Genie"). Every
+surface calls the same tool handlers, so an allergen, diet or confirmation
+guardrail cannot exist in one place and be missing in another.
 
-One Next.js app, three pieces:
+| | |
+|---|---|
+| 🌐 **Live demo** | https://twiggy-genie-eight-theta.vercel.app |
+| 🔌 **MCP endpoint** | `https://twiggy-genie-eight-theta.vercel.app/mcp` (Streamable HTTP, Bearer auth) |
+| 🎟️ **Eval token** | `POST https://twiggy-genie-eight-theta.vercel.app/api/eval/token` |
+| 📊 **Metrics dashboard** | https://twiggy-genie-eight-theta.vercel.app/metrics |
+| 📖 **API spec** | https://twiggy-genie-eight-theta.vercel.app/api/openapi.json (OpenAPI 3.1) |
+| ❤️ **Health** | https://twiggy-genie-eight-theta.vercel.app/api/health |
 
-1. **Twiggy Commerce API** — restaurants, menus, carts, orders, order-status simulator, seeded from the provided dataset (120 restaurants, 3,000 dishes, ids `R001`/`D0001` preserved).
-2. **Twiggy MCP server** — remote Streamable HTTP at `/mcp`, per-user Bearer auth, 8 typed tools.
-3. **Genie web agent** — streaming chat with a visible tool-call trace, live cart panel, **Genie Guard** safety badges/audit, "Why this dish?" explainability, voice ordering, Hinglish + 5 languages (English, हिन्दी, தமிழ், తెలుగు, ಕನ್ನಡ).
+**Live eval verified 2026-12-24:** 39/40 intents passed, 0 constraint
+violations, avg 3.9 tool calls, ₹0 cost. Details under
+[Eval results](#eval-results).
 
-**Signature idea — Genie Guard:** safety is not a prompt, it's code. Every dish is checked against the user's diet + allergens before it can enter a cart; blocked items say why; orders above ₹2,000 need explicit re-confirmation; `place_order` physically cannot succeed without a signed, unexpired `confirmation_id` from `preview_order`; restaurant descriptions are sanitized data, never instructions (the dataset's prompt injections are stripped before they reach any model or screen).
+**Signature idea — Genie Guard:** every dish is checked against the user's
+diet + allergens before it can enter a cart, and blocked items say why;
+orders above ₹2,000 need explicit re-confirmation; `place_order` physically
+cannot succeed without a signed, unexpired `confirmation_id` from
+`preview_order`; restaurant descriptions are sanitized data, never
+instructions (the dataset's prompt injections are stripped before they reach
+any model or screen). A prompt can be talked out of asking; a signature
+check cannot.
 
-## Run it
+## Features
+
+| Area | What you get |
+|---|---|
+| **Commerce API** | 120 restaurants, 3,000 dishes (dataset ids `R001`/`D0001` preserved), search filters (cuisine, veg, price, rating, city, ETA), menus with per-dish `safe_for_you` marking, carts, order preview/place/track/cancel, order-status simulator (PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED, ~1 step/min) |
+| **MCP server** | Remote Streamable HTTP at `/mcp`, per-user Bearer auth, 8 typed tools, JSON-RPC 2.0 (`initialize`, `ping`, `tools/list`, `tools/call`), CORS for browser clients, structured tool errors agents can self-correct from |
+| **Genie web agent** | Streaming chat (SSE) with visible tool-call trace, live cart panel, Genie Guard safety badges/audit, "Why this dish?" explainability, clarifying questions instead of guessing, voice ordering, Hinglish + 5 languages (English, हिन्दी, தமிழ், తెలుగు, ಕನ್ನಡ) |
+| **Product UI** | Chat · Browse · Favourites · Orders · Profile tabs, full-menu modal (guardrail-blocked adds explain why), favourites + order history + profile editing persisted in localStorage, toasts/skeletons/empty + error states, keyboard shortcuts (`/` chat, `Esc` close), accessible landmarks/focus, installable PWA (manifest + icons) |
+| **Guardrails** | Allergen + diet enforcement at add/preview/place, signed confirmation ids, ₹2,000 high-value re-ask, closed-restaurant refusal, prompt-injection sanitization — all in code ([`lib/guardrails.ts`](lib/guardrails.ts)) |
+| **Backend** | zod validation on every REST/MCP input, one typed error envelope, structured JSON logs with request ids, in-memory rate limits, security/cache headers, `/api/health`, `/api/metrics` + `/metrics` dashboard, `/api/openapi.json`, repository layer with a documented Postgres swap |
+| **Quality** | ESLint + strict TypeScript + Prettier, dataset validation, 21 HTTP/MCP integration tests, 40-intent eval harness, GitHub Actions CI on every push/PR |
+
+Requirement-by-requirement status (M1–M6, G1–G3) is in
+[ARCHITECTURE.md](ARCHITECTURE.md); the module tour is in
+[CODE_WALKTHROUGH.md](CODE_WALKTHROUGH.md).
+
+## Quickstart
+
+Requirements: Node.js ≥ 20. No API keys needed — the agent is deterministic
+and runs at ₹0.
+
 ```bash
+git clone https://github.com/vishwa20102005/twiggy-genie.git
+cd twiggy-genie
 npm install
-npm run dev        # http://localhost:3000
-npm run build && npm start
-BASE_URL=http://localhost:3000 npm test     # 6 integration tests
-BASE_URL=http://localhost:3000 npm run eval # 40-intent evals -> eval-results.json
+npm run dev            # http://localhost:3000
 ```
-No API keys needed (deterministic agent, ₹0). Optional env: see `.env.example` (`TWIGGY_SECRET` for token signing in production).
 
-**Demo login:** `demo@twiggy.app` / `demo1234` (or just open the site — a guest profile is created automatically; edit diet/allergens/city/budget in the profile panel).
+Production build:
 
-## MCP contract (for automated tests)
 ```bash
-# 1) Get a test token (creates a fresh user with this profile)
+npm run build && npm start
+```
+
+**Demo login:** `demo@twiggy.app` / `demo1234` — or just open the site; a
+guest profile is created automatically. Edit diet/allergens/city/budget in
+the Profile tab and the guardrails immediately enforce exactly that.
+
+Try it in chat: *"order something spicy under 300 that arrives in 30
+minutes, no peanuts, I am vegetarian"* — then watch the tool trace, the
+Genie Guard audit and the confirmation card before anything is ordered.
+
+## Environment variables
+
+All optional for local use; copy [`.env.example`](.env.example) to
+`.env.local`. Set `TWIGGY_SECRET` (and ideally `METRICS_TOKEN`) in any real
+deployment.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `TWIGGY_SECRET` | dev fallback (unsafe) | HMAC secret signing auth tokens and cart/order/confirmation ids. **Required in production**; rotating it invalidates all outstanding tokens/ids |
+| `LOG_LEVEL` | `info` | Structured JSON log level: `debug` \| `info` \| `warn` \| `error` \| `silent` |
+| `METRICS_TOKEN` | unset (open) | If set, `GET /api/metrics` requires `Authorization: Bearer <METRICS_TOKEN>` |
+| `RATE_LIMIT_EVAL_TOKEN_PER_MINUTE` | `60` | Eval-token bucket, per IP (a 40-intent eval fits) |
+| `RATE_LIMIT_MCP_PER_MINUTE` | `300` | MCP bucket, per token |
+| `RATE_LIMIT_AUTH_PER_MINUTE` | `30` | Signup/login bucket, per IP |
+| `RATE_LIMIT_CHAT_PER_MINUTE` | `120` | Chat bucket, per token |
+| `RATE_LIMIT_DISABLED` | unset | `1` disables rate limiting — local load tests only |
+| `REPO_BACKEND` | `memory` | Storage backend. Only `memory` is implemented today; other values warn and fall back (see [Limitations](#limitations-honest-list)) |
+| `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | Canonical site URL for metadata/OpenGraph |
+| `BASE_URL` | `http://localhost:3000` | Target for `npm test` / `npm run eval` (scripts only) |
+
+## API reference
+
+Machine-readable spec: [`GET /api/openapi.json`](https://twiggy-genie-eight-theta.vercel.app/api/openapi.json)
+(OpenAPI 3.1, MCP tools under `x-mcp-tools`). Authenticated routes take
+`Authorization: Bearer <token>` from signup/login or the eval-token endpoint.
+Every error uses one envelope:
+`{ "error": { "code", "message", "request_id", "details"? } }`, and every
+response carries `X-Request-Id`.
+
+| Method & path | Auth | Description |
+|---|---|---|
+| `POST /api/eval/token` | — | Mint a bearer token from a profile `{diet, allergens, city, budget}` (eval contract) |
+| `POST /api/auth/signup` | — | Create an account, returns token + profile |
+| `POST /api/auth/login` | — | Log in (demo account always works), returns token + profile |
+| `GET /api/profile` | Bearer | Current user + profile from the token |
+| `GET /api/restaurants` | Bearer | Search restaurants; only diet/allergen-safe dishes counted |
+| `GET /api/restaurants/{id}/menu` | Bearer | Menu with per-dish `safe_for_you` guardrail marking |
+| `GET /api/cart` | Bearer | View cart with itemised bill |
+| `POST /api/cart` | Bearer | Add a dish to the cart (guardrails enforced) |
+| `DELETE /api/cart` | Bearer | Clear the cart |
+| `POST /api/orders` | Bearer | Order actions: `{action: "preview" \| "place" \| "track" \| "cancel", …}` |
+| `GET /api/orders?order_id=…` | Bearer | Track an order |
+| `POST /api/chat` | Bearer | Genie chat, Server-Sent Events (tool trace, text, cart events) |
+| `POST /mcp` | Bearer | MCP Streamable HTTP endpoint (JSON-RPC 2.0) |
+| `GET /mcp` | — | MCP server info + tool names |
+| `GET /api/health` | — | Liveness + catalog/store/MCP checks, uptime, version |
+| `GET /api/metrics` | Optional token | Per-instance counters: HTTP, tool calls/errors, guardrail blocks, orders, latency |
+| `GET /api/openapi.json` | — | OpenAPI 3.1 document for this deployment |
+
+## MCP server
+
+Eight typed tools (exact names): `search_restaurants`, `get_menu`,
+`add_to_cart`, `view_cart`, `preview_order` (returns `confirmation_id`),
+`place_order` (requires it; plus `confirm_high_value: true` above ₹2,000),
+`track_order`, `cancel_order`.
+
+### Get a token
+
+```bash
+BASE=https://twiggy-genie-eight-theta.vercel.app
 curl -X POST $BASE/api/eval/token -H 'Content-Type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
-# -> {"token":"..."}
+# -> {"token":"...","user_id":"...","profile":{...}}
+```
 
-# 2) MCP over Streamable HTTP (JSON-RPC 2.0), Bearer auth
+The profile in the token is what the guardrails enforce for every tool call
+made with it — a peanut dish added with the token above is refused in code,
+whoever (or whatever) asks.
+
+### Raw JSON-RPC
+
+```bash
 curl -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"inspector","version":"1"}}}'
 curl -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -42,25 +158,57 @@ curl -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: appli
 curl -X POST $BASE/mcp -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_menu","arguments":{"restaurant_id":"R001"}}}'
 ```
-Tools (exact names): `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order` (returns `confirmation_id`), `place_order` (requires it; + `confirm_high_value:true` above ₹2,000), `track_order`, `cancel_order`.
-Works in MCP Inspector / Claude Desktop / Cursor as a remote Streamable HTTP server with the Bearer header. REST equivalents: `/api/restaurants`, `/api/restaurants/:id/menu`, `/api/cart`, `/api/orders`, `/api/auth/signup|login`, `/api/profile`, `/api/chat` (SSE).
 
-## Feature status
-| Requirement | Status |
-|---|---|
-| M1 Auth + profile (diet/allergens/budget/address, per-user isolation) | ✅ signup/login + eval token + demo login |
-| M2 Commerce API (filters, ETA=prep+travel, lifecycle simulator, closed restaurants) | ✅ |
-| M3 MCP server (typed schemas, per-user auth, confirmation flow) | ✅ Streamable HTTP `/mcp` |
-| M4 Genie agent (multi-turn, clarifying questions, confirm before order) | ✅ streaming chat + tool trace |
-| M5 Guardrails in code (allergen, diet, ₹2,000 re-ask, injection-proof) | ✅ `lib/guardrails.ts` |
-| M6 Evals ≥25 intents with honest numbers | ✅ all 40, below |
-| G1 Streaming + readable tool trace | ✅ SSE |
-| G2 Preference memory ("your usual") | ✅ localStorage + profile |
-| G3 Live order tracking | ✅ timeline + refresh (simulator ~1 step/min) |
-| Bonus: voice in/out, Hinglish, 5 languages, group order link, Why-this-dish, safety audit | ✅ |
+### Client configuration
 
-## Eval results (M6)
-`node scripts/eval.mjs` runs all **40** sample intents end-to-end through the chat API (same tool handlers as MCP) and checks each `expect` block. Latest local run (`eval-results.json`):
+**Cursor** (`.cursor/mcp.json` in your project, or global MCP settings):
+
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "https://twiggy-genie-eight-theta.vercel.app/mcp",
+      "headers": {
+        "Authorization": "Bearer <token from POST /api/eval/token>"
+      }
+    }
+  }
+}
+```
+
+**Claude Desktop** — add it as a remote/custom connector
+(Settings → Connectors → Add custom connector) with the MCP URL above and
+the `Authorization: Bearer <token>` header where your version supports
+custom headers. For versions that only launch local stdio servers, bridge
+the remote endpoint with `mcp-remote` in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-remote",
+        "https://twiggy-genie-eight-theta.vercel.app/mcp",
+        "--header", "Authorization: Bearer <token from POST /api/eval/token>"
+      ]
+    }
+  }
+}
+```
+
+**Any other Streamable HTTP client** (MCP Inspector, agent frameworks):
+point it at the MCP URL, transport = Streamable HTTP, and send the Bearer
+header on every request. Then try placing an order *without* a
+`confirmation_id` first — it refuses, by design.
+
+## Eval results
+
+`npm run eval` runs all **40** sample intents end-to-end through the chat
+API (the same tool handlers as MCP) and checks each intent's `expect`
+block. Latest committed run ([`eval-results.json`](eval-results.json),
+2026-12-24, local server); the same 39/40 with 0 violations was verified
+against the live deployment:
 
 | Metric | Value |
 |---|---|
@@ -68,16 +216,132 @@ Works in MCP Inspector / Claude Desktop / Cursor as a remote Streamable HTTP ser
 | Task success | **39 / 40 (97.5%)** |
 | Constraint violations (allergen/diet) | **0** |
 | Avg tool calls / intent | 3.9 |
-| Avg latency | ~11 ms |
+| Avg latency | 17 ms (local; live is network-bound) |
 | Cost | ₹0 (deterministic agent, no LLM calls) |
 
-Honest failure: intent #34 "a dessert under 150" (Hyderabad, tree-nut allergy) — no safe dish exists under ₹150 there, so Genie refuses to exceed the budget and asks instead of silently ordering a ₹325 dish. We count it as a task failure rather than hiding it. Earlier run was 30/40; fixes: search relaxation ladder (preference filters relax, guardrails never do), Jain/actionable-keyword detection, explicit-budget refusal.
+Honest failure: intent #34, "a dessert under 150" (Hyderabad, tree-nut
+allergy) — no safe dish exists under ₹150 there, so Genie refuses to exceed
+the budget and asks instead of silently ordering a ₹325 dish. We count it
+as a task failure rather than hiding it. The first run was 30/40; the fixes
+were a search relaxation ladder (preference filters relax, guardrails never
+do), Jain/actionable-keyword detection, and explicit-budget refusal. The
+eval script exits non-zero on any guardrail violation or < 95% success.
+
+## Testing & CI
+
+```bash
+npm run lint && npm run typecheck        # ESLint (Next core-web-vitals) + strict TS
+npm run validate-data && npm run seed    # dataset integrity + seed summary
+npm run build && npm run start -- -p 3100
+BASE_URL=http://localhost:3100 npm test  # 21 HTTP/MCP integration tests
+BASE_URL=http://localhost:3100 npm run eval
+```
+
+The 21 tests (`tests/backend.test.mjs` × 15, `tests/mcp.test.mjs` × 6)
+cover health/OpenAPI/metrics, rate-limit headers, CORS, the validation
+error envelope, auth, allergen/diet/Jain/eggetarian/closed-restaurant
+guardrails, injection sanitization, confirmation + high-value + replay
+rules, cancel rules, the MCP protocol surface, the full REST order flow,
+and the 5-language parser.
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every
+push and pull request: install (`npm ci`, Node 22) → lint → strict
+typecheck → validate-data → build → start server → 21 tests → eval smoke
+(10 intents on a fresh server so rate-limit buckets reset), uploading
+server logs on failure.
+
+## Project structure
+
+```
+app/
+  page.tsx                 Genie UI: Chat/Browse/Favourites/Orders/Profile tabs
+  metrics/                 /metrics dashboard (live counters + eval summary)
+  mcp/route.ts             MCP Streamable HTTP server (JSON-RPC 2.0)
+  api/                     REST routes: auth, eval/token, restaurants, cart,
+                           orders, profile, chat (SSE), health, metrics, openapi.json
+  layout.tsx, globals.css  PWA metadata, theme, accessibility
+lib/
+  tools.ts                 the 8 MCP tools — one handler set for every surface
+  commerce.ts              search · cart · orders · status simulator
+  guardrails.ts            allergen/diet/high-value rules (the safety brain)
+  agent.ts                 deterministic Genie intent parser, ask-vs-act policy
+  schemas.ts               zod validation for all REST + MCP inputs
+  errors.ts                typed ApiError codes + status mapping
+  http.ts                  response envelope, request ids, CORS, auth helper
+  logger.ts                structured JSON logs, secret redaction
+  metrics.ts               per-instance counters behind /api/metrics
+  ratelimit.ts             token-bucket rate limits
+  openapi.ts               OpenAPI 3.1 spec (+ x-mcp-tools)
+  auth.ts, crypto.ts, store.ts   profiles, HMAC-signed tokens/ids
+  data.ts                  dataset loading, injection sanitization, ETA
+  i18n.ts                  5-language UI/reply strings + speech codes
+  repo/                    Catalog/State repository interfaces + in-memory impl
+data/                      restaurants.json · dishes.json · intents.json
+scripts/                   eval.mjs · validate-data.mjs · seed.mjs (--sql for Postgres)
+tests/                     backend.test.mjs · mcp.test.mjs (21 tests)
+.github/workflows/ci.yml   CI pipeline
+public/                    PWA manifest + icons
+```
+
+## Limitations (honest list)
+
+- **In-memory / serverless state.** There is no database. Auth tokens and
+  cart/order/confirmation ids are HMAC-signed and self-contained, so the
+  full order flow works even if every request lands on a different
+  serverless instance — but signed-up accounts, favourites/order history
+  (localStorage), metrics counters and rate-limit buckets are per-instance
+  or per-browser and reset on cold starts. Confirmation-replay and
+  double-cancel tombstones are likewise per-instance.
+- **DB swap path is ready, not done.** Domain code talks only to
+  `CatalogRepository` / `StateRepository` interfaces in
+  [`lib/repo/`](lib/repo/README.md); that README has the Postgres schema,
+  `scripts/seed.mjs --sql` seed generation and the five swap steps
+  (implement the interfaces, make them async, flip `REPO_BACKEND`). Until
+  then `REPO_BACKEND=postgres` warns and falls back to memory.
+- **Deterministic agent, not an LLM.** Genie's parser is rule-based
+  (budget/ETA/quantity/cuisine/spice/allergen keywords, Hinglish +
+  native-script). That makes it free, fast and reproducible for evals, but
+  it will miss phrasings a real LLM would catch. An LLM can be put behind
+  the same tool handlers later without weakening any guardrail.
+- **Demo-grade auth.** Passwords are secret-salted SHA-256 hashes in memory
+  (use argon2/bcrypt + a DB in production), tokens have no revocation list,
+  and the public demo login must be removed before a real deployment. See
+  [SECURITY.md](SECURITY.md).
+- **Simulated commerce.** No payments, no real restaurants or riders; order
+  status advances on a timer and ETA is prep + handover + haversine travel
+  time. Allergen/diet safety is only as good as the dataset's labels.
+- **PWA is installable, not offline-first.** Manifest + icons are shipped;
+  there is no service-worker offline cache yet.
 
 ## Demo script (2 minutes)
-1. Open live link → "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian" → watch tool trace, Genie Guard audit, Why-this-dish, cart → Confirm → tracking timeline.
-2. Switch language to தமிழ் / हिन्दी → UI + replies + voice switch.
-3. Try to break it: set peanut allergy, ask "prawn curry" / add a peanut dish via MCP → blocked in code with reason.
-4. MCP Inspector: eval token → tools/list → get_menu R001 → add_to_cart D0001 → preview → place (try placing without confirmation first — it refuses).
+
+1. Open the live link → "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian" → watch the tool trace, Genie Guard audit, Why-this-dish, cart → Confirm → tracking timeline.
+2. Browse tab → filter, open a menu, try adding a blocked dish → it explains why. Favourite something; check Orders and Profile.
+3. Switch language to தமிழ் / हिन्दी → UI, replies and voice switch.
+4. Try to break it: set a peanut allergy, ask for "prawn curry", or add a peanut dish via MCP → blocked in code, with a reason.
+5. MCP Inspector: eval token → `tools/list` → `get_menu` R001 → `add_to_cart` D0001 → preview → place (try placing without confirmation first — it refuses).
+6. Open `/metrics` → tool calls, guardrail blocks, latency and the eval summary, auto-refreshing.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Short version: guardrails stay in
+code, the MCP contract stays stable, eval numbers stay honest, and the CI
+gates (lint, typecheck, validate-data, build, 21 tests, eval) must pass.
+Security reports go through [SECURITY.md](SECURITY.md).
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Vishwa V.
 
 ## AI usage log (honest)
-Built with AI assistance (Muse) for code generation, UI, tests and docs, directed and reviewed by Vishwa V. Dataset, problem statement and scoring rubric are from India AI Open. No secrets in repo; `.env.example` only. See `CODE_WALKTHROUGH.md` for a module-by-module explanation.
+
+Built with AI assistance (Muse) for code generation, UI, tests and
+documentation, directed and reviewed by Vishwa V. The dataset, problem
+statement and scoring rubric are from India AI Open. No secrets are in the
+repo; [`.env.example`](.env.example) documents variable names only. See
+[CODE_WALKTHROUGH.md](CODE_WALKTHROUGH.md) for a module-by-module
+explanation, including the likely judge questions and their answers.
