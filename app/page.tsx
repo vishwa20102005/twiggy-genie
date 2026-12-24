@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { T, UI, LANGS, type Lang } from "@/lib/i18n";
+import { T, UI, AUTH, LANGS, type Lang } from "@/lib/i18n";
+import { clearSession, loadSession, type Session } from "@/lib/session";
 
 type Msg = { role: "user" | "genie" | "tool"; text?: string; tool?: any };
 type View = "chat" | "browse" | "favourites" | "orders" | "profile";
@@ -55,6 +56,7 @@ const errText = (data: any, fallback: string) => data?.error?.message || fallbac
 
 export default function Home() {
   const [token, setToken] = useState("");
+  const [user, setUser] = useState<Session | null>(null);
   const [profile, setProfile] = useState<any>(DEFAULT_PROFILE);
   const [lang, setLang] = useState<Lang>("en");
   const [view, setView] = useState<View>("chat");
@@ -156,10 +158,12 @@ export default function Home() {
     setUsual(localStorage.getItem("twiggy-usual") || "");
     setFavourites(lsGet("twiggy-favourites", { restaurants: [], dishes: [] }));
     setOrderHistory(lsGet("twiggy-orders", []));
-    const savedProfile = lsGet<any>("twiggy-profile", null);
-    const savedToken = lsGet<string>("twiggy-token", "");
+    const sess = loadSession();
+    const savedProfile = sess.profile || lsGet<any>("twiggy-profile", null);
+    const savedToken = sess.token || lsGet<string>("twiggy-token", "");
     const p = savedProfile ? { ...DEFAULT_PROFILE, ...savedProfile } : DEFAULT_PROFILE;
     setProfile(p);
+    setUser(sess.session);
     setFilters((f) => ({ ...f, city: p.city }));
     if (savedToken && savedProfile) setToken(savedToken);
     else ensureToken(p);
@@ -614,6 +618,19 @@ export default function Home() {
           <button type="button" className="btn btn-amber" onClick={() => setView("profile")}>
             👤 {profile.diet} · {profile.city} · ₹{profile.budget}
           </button>
+          {user ? (
+            <>
+              <span className="btn btn-small user-chip" title={user.email}>
+                <span className="avatar" aria-hidden="true">{(user.name || "U").trim().charAt(0).toUpperCase()}</span>
+                {user.name}
+              </span>
+              <button type="button" className="btn btn-small" onClick={() => { clearSession(); location.assign("/login"); }}>
+                {AUTH[lang].logout}
+              </button>
+            </>
+          ) : (
+            <a className="btn btn-small btn-green" href="/login">🔐 {AUTH[lang].login}</a>
+          )}
         </div>
       </header>
 

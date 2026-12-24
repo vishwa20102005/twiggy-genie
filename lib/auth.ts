@@ -1,7 +1,7 @@
 import { issueToken, newId } from "./store";
 import { repo } from "./repo";
 import { ApiError } from "./errors";
-import { hashPassword } from "./crypto";
+import { hashPassword, verifyPassword } from "./crypto";
 import { normalizeAllergens } from "./guardrails";
 import type { Profile, Diet } from "./types";
 export function cleanProfile(input: any = {}): Profile {
@@ -58,7 +58,7 @@ export function login(input: any) {
     };
     return { token: issueToken(demo), user_id: demo.user_id, profile: demo.profile };
   }
-  if (!user || user.password_hash !== hashPassword(String(input.password || "")))
+  if (!user || !verifyPassword(String(input.password || ""), user.password_hash))
     throw new ApiError("UNAUTHORIZED", "Invalid email or password. Demo login: demo@twiggy.app / demo1234");
   return { token: issueToken(user), user_id: user.user_id, profile: user.profile };
 }

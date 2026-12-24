@@ -7,6 +7,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Dedicated `/login` page: login/signup tabs (diet, allergens, city, budget),
+  one-click demo, show/hide password, remember-me session, nav user chip +
+  logout, multilingual (en/hi/ta/te/kn); passwords upgraded to salted scrypt.
 - Product documentation: `LICENSE` (MIT), `SECURITY.md`, `CONTRIBUTING.md`,
   this changelog, architecture decision records in `ARCHITECTURE.md`, and an
   expanded `README.md` (badges, API reference, MCP client configuration,

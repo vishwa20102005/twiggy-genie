@@ -86,8 +86,7 @@ Production build:
 npm run build && npm start
 ```
 
-**Demo login:** `demo@twiggy.app` / `demo1234` — or just open the site; a
-guest profile is created automatically. Edit diet/allergens/city/budget in
+**Login page:** [/login](https://twiggy-genie-eight-theta.vercel.app/login) — email/password login, signup with diet/allergens/city/budget, remember-me, and a one-click demo account (`demo@twiggy.app` / `demo1234`). Passwords are salted-scrypt hashed server-side. Or just open the site; a guest profile is created automatically. Edit diet/allergens/city/budget in
 the Profile tab and the guardrails immediately enforce exactly that.
 
 Try it in chat: *"order something spicy under 300 that arrives in 30
