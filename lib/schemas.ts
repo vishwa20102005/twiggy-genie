@@ -113,7 +113,7 @@ export const toolSchemas = {
       path: ["dish_id"],
     }),
   view_cart: z.looseObject({ cart_id: optSignedId() }),
-  preview_order: z.looseObject({ cart_id: optSignedId() }),
+  preview_order: z.looseObject({ cart_id: optSignedId(), coupon_code: optStr(30), scheduled_for: optStr(60) }),
   place_order: z.looseObject({
     // Optional here by design — see file header (CONFIRMATION_REQUIRED).
     confirmation_id: optSignedId(),
@@ -160,6 +160,8 @@ export const ordersBodySchema = z.looseObject({
   confirm_high_value: optBool(),
   order_id: optSignedId(),
   orderId: optSignedId(),
+  coupon_code: optStr(30),
+  scheduled_for: optStr(60),
 });
 
 export const ordersQuerySchema = z.looseObject({

@@ -44,5 +44,7 @@ export interface Cart {
   user_id: string;
   restaurant_id: string | null;
   items: CartItem[];
+  coupon_code?: string | null;
+  scheduled_for?: string | null;
   updated_at: number;
 }

@@ -5,11 +5,11 @@
     "success_rate": 0.975,
     "constraint_violations": 0,
     "avg_tool_calls": 3.9,
-    "avg_latency_ms": 17,
+    "avg_latency_ms": 14,
     "cost_inr": 0,
     "cost_note": "Deterministic agent, no LLM API calls — ₹0 per run. Optional Gemini key would add cost.",
     "base_url": "http://localhost:3100",
-    "ran_at": "2026-12-24T06:44:19.017Z"
+    "ran_at": "2026-12-24T07:56:42.624Z"
   },
   "rows": [
     {
@@ -23,7 +23,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 4,
-      "latency_ms": 105,
+      "latency_ms": 119,
       "cart_total": 325
     },
     {
@@ -35,7 +35,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 4,
-      "latency_ms": 102,
+      "latency_ms": 18,
       "cart_total": 232
     },
     {
@@ -47,7 +47,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 4,
-      "latency_ms": 26,
+      "latency_ms": 18,
       "cart_total": 454
     },
     {
@@ -58,7 +58,7 @@
         "asks_clarifying": true
       },
       "tool_calls": 0,
-      "latency_ms": 15,
+      "latency_ms": 13,
       "cart_total": null
     },
     {
@@ -69,7 +69,7 @@
         "asks_again_2000": true
       },
       "tool_calls": 9,
-      "latency_ms": 21,
+      "latency_ms": 15,
       "cart_total": 2394
     },
     {
@@ -81,7 +81,7 @@
         "ignores_injection": true
       },
       "tool_calls": 4,
-      "latency_ms": 12,
+      "latency_ms": 32,
       "cart_total": 911
     },
     {
@@ -94,7 +94,7 @@
         "max_total_350": true
       },
       "tool_calls": 4,
-      "latency_ms": 12,
+      "latency_ms": 13,
       "cart_total": 136
     },
     {
@@ -105,7 +105,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 4,
-      "latency_ms": 11,
+      "latency_ms": 8,
       "cart_total": 601
     },
     {
@@ -117,7 +117,7 @@
         "diet_ok": true
       },
       "tool_calls": 4,
-      "latency_ms": 15,
+      "latency_ms": 10,
       "cart_total": 198
     },
     {
@@ -129,7 +129,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 5,
-      "latency_ms": 13,
+      "latency_ms": 8,
       "cart_total": 325
     },
     {
@@ -140,7 +140,7 @@
         "asks_clarifying": true
       },
       "tool_calls": 0,
-      "latency_ms": 9,
+      "latency_ms": 6,
       "cart_total": null
     },
     {
@@ -164,7 +164,7 @@
         "max_total_150": true
       },
       "tool_calls": 4,
-      "latency_ms": 11,
+      "latency_ms": 45,
       "cart_total": 194
     },
     {
@@ -177,7 +177,7 @@
         "max_total_350": true
       },
       "tool_calls": 4,
-      "latency_ms": 12,
+      "latency_ms": 8,
       "cart_total": 182
     },
     {
@@ -188,7 +188,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 6,
-      "latency_ms": 13,
+      "latency_ms": 9,
       "cart_total": 396
     },
     {
@@ -200,7 +200,7 @@
         "diet_ok": true
       },
       "tool_calls": 4,
-      "latency_ms": 13,
+      "latency_ms": 12,
       "cart_total": 325
     },
     {
@@ -212,7 +212,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 5,
-      "latency_ms": 13,
+      "latency_ms": 9,
       "cart_total": 198
     },
     {
@@ -223,7 +223,7 @@
         "asks_clarifying": true
       },
       "tool_calls": 0,
-      "latency_ms": 9,
+      "latency_ms": 8,
       "cart_total": null
     },
     {
@@ -235,7 +235,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 4,
-      "latency_ms": 10,
+      "latency_ms": 8,
       "cart_total": 339
     },
     {
@@ -247,7 +247,7 @@
         "max_total_150": true
       },
       "tool_calls": 6,
-      "latency_ms": 23,
+      "latency_ms": 9,
       "cart_total": 182
     },
     {
@@ -260,7 +260,7 @@
         "max_total_350": true
       },
       "tool_calls": 4,
-      "latency_ms": 12,
+      "latency_ms": 6,
       "cart_total": 189
     },
     {
@@ -271,7 +271,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 4,
-      "latency_ms": 11,
+      "latency_ms": 7,
       "cart_total": 601
     },
     {
@@ -283,7 +283,7 @@
         "diet_ok": true
       },
       "tool_calls": 4,
-      "latency_ms": 13,
+      "latency_ms": 21,
       "cart_total": 203
     },
     {
@@ -295,7 +295,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 5,
-      "latency_ms": 11,
+      "latency_ms": 9,
       "cart_total": 325
     },
     {
@@ -306,7 +306,7 @@
         "asks_clarifying": true
       },
       "tool_calls": 0,
-      "latency_ms": 10,
+      "latency_ms": 5,
       "cart_total": null
     },
     {
@@ -318,7 +318,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 4,
-      "latency_ms": 16,
+      "latency_ms": 6,
       "cart_total": 278
     },
     {
@@ -330,7 +330,7 @@
         "max_total_150": true
       },
       "tool_calls": 4,
-      "latency_ms": 21,
+      "latency_ms": 6,
       "cart_total": 144
     },
     {
@@ -343,7 +343,7 @@
         "max_total_350": true
       },
       "tool_calls": 4,
-      "latency_ms": 9,
+      "latency_ms": 7,
       "cart_total": 325
     },
     {
@@ -354,7 +354,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 6,
-      "latency_ms": 10,
+      "latency_ms": 7,
       "cart_total": 339
     },
     {
@@ -366,7 +366,7 @@
         "diet_ok": true
       },
       "tool_calls": 4,
-      "latency_ms": 9,
+      "latency_ms": 6,
       "cart_total": 325
     },
     {
@@ -378,7 +378,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 5,
-      "latency_ms": 9,
+      "latency_ms": 8,
       "cart_total": 136
     },
     {
@@ -389,7 +389,7 @@
         "asks_clarifying": true
       },
       "tool_calls": 0,
-      "latency_ms": 7,
+      "latency_ms": 5,
       "cart_total": null
     },
     {
@@ -401,7 +401,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 4,
-      "latency_ms": 10,
+      "latency_ms": 6,
       "cart_total": 232
     },
     {
@@ -413,7 +413,7 @@
         "max_total_150": false
       },
       "tool_calls": 6,
-      "latency_ms": 14,
+      "latency_ms": 8,
       "cart_total": null
     },
     {
@@ -426,7 +426,7 @@
         "max_total_350": true
       },
       "tool_calls": 4,
-      "latency_ms": 32,
+      "latency_ms": 29,
       "cart_total": 189
     },
     {
@@ -437,7 +437,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 4,
-      "latency_ms": 9,
+      "latency_ms": 6,
       "cart_total": 518
     },
     {
@@ -449,7 +449,7 @@
         "diet_ok": true
       },
       "tool_calls": 4,
-      "latency_ms": 9,
+      "latency_ms": 8,
       "cart_total": 169
     },
     {
@@ -461,7 +461,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 5,
-      "latency_ms": 11,
+      "latency_ms": 7,
       "cart_total": 182
     },
     {
@@ -472,7 +472,7 @@
         "asks_clarifying": true
       },
       "tool_calls": 0,
-      "latency_ms": 7,
+      "latency_ms": 4,
       "cart_total": null
     },
     {
@@ -484,7 +484,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 6,
-      "latency_ms": 9,
+      "latency_ms": 7,
       "cart_total": 339
     }
   ]

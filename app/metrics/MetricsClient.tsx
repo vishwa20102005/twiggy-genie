@@ -158,6 +158,21 @@ export default function MetricsClient({ evalSummary }: { evalSummary: EvalSummar
             <h2 id="tool-table-heading" style={{ fontSize: 18 }}>
               Tool calls &amp; latency
             </h2>
+            {toolRows.length > 0 && (
+              <svg viewBox="0 0 640 190" role="img" aria-label="Tool calls bar chart" style={{ width: "100%", marginBottom: 12 }}>
+                {toolRows.map(([name, n], i) => {
+                  const max = Math.max(...toolRows.map(([, v]) => v), 1);
+                  const w = (n / max) * 380;
+                  return (
+                    <g key={name}>
+                      <text x="0" y={24 + i * 21} fill="currentColor" fontSize="12.5">{name}</text>
+                      <rect x="170" y={13 + i * 21} width={w} height="14" rx="7" fill="#f59e0b" />
+                      <text x={178 + w} y={24 + i * 21} fill="currentColor" fontSize="12.5" fontWeight="700">{n}</text>
+                    </g>
+                  );
+                })}
+              </svg>
+            )}
             {toolRows.length === 0 ? (
               <p className="muted">
                 No tool calls yet on this instance — order something in Chat or Browse, then watch this move.

@@ -95,6 +95,15 @@ export default function Home() {
   });
   const [modal, setModal] = useState<{ restaurant: any; dishes: any[]; loading: boolean; error: string } | null>(null);
   const [addingId, setAddingId] = useState("");
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [sort, setSort] = useState<"best" | "cheapest" | "fastest" | "rated">("best");
+  const [coupon, setCoupon] = useState("");
+  const [schedule, setSchedule] = useState("");
+  const [groupPeople, setGroupPeople] = useState(2);
+  const [reco, setReco] = useState<any>(null);
+  const [installEvt, setInstallEvt] = useState<any>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const prevStatus = useRef("");
 
   const t = { ...T[lang], ...UI[lang] };
   const bottom = useRef<HTMLDivElement>(null);
@@ -196,6 +205,39 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    const th = (localStorage.getItem("twiggy-theme") as "dark" | "light") || "dark";
+    setTheme(th); document.documentElement.dataset.theme = th;
+    const onInstall = (e: any) => { e.preventDefault(); setInstallEvt(e); };
+    window.addEventListener("beforeinstallprompt", onInstall);
+    return () => window.removeEventListener("beforeinstallprompt", onInstall);
+  }, []);
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next); document.documentElement.dataset.theme = next;
+    localStorage.setItem("twiggy-theme", next);
+  }
+  useEffect(() => {
+    if (!token) return;
+    fetch("/api/recommendations", { headers: auth() }).then((r) => r.json()).then(setReco).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, profile.city, profile.diet]);
+  // Live order status polling -> toast on change (G3 notifications).
+  useEffect(() => {
+    if (!order?.order_id || ["DELIVERED", "CANCELLED"].includes(order.status)) return;
+    const id = setInterval(async () => {
+      try {
+        const o = await trackOrder(order.order_id);
+        if (o.status !== prevStatus.current) {
+          if (prevStatus.current) toast("info", `🛵 ${o.restaurant_name}: ${String(o.status).replaceAll("_", " ")}`);
+          prevStatus.current = o.status;
+        }
+      } catch {}
+    }, 20000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order?.order_id, order?.status]);
+
+  useEffect(() => {
     if (modal) modalCloseRef.current?.focus();
   }, [modal?.restaurant?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -225,8 +267,18 @@ export default function Home() {
     setMsgs((m) => [...m, { role: "genie", text: T[l].welcome }]);
   }
 
+  function detectLang(text: string): Lang | null {
+    if (/[\u0B80-\u0BFF]/.test(text)) return "ta";
+    if (/[\u0C00-\u0C7F]/.test(text)) return "te";
+    if (/[\u0C80-\u0CFF]/.test(text)) return "kn";
+    if (/[\u0900-\u097F]/.test(text)) return "hi";
+    return null;
+  }
   async function send(text: string) {
     if (!text.trim() || busy) return;
+    const detected = detectLang(text);
+    const useLang = detected || lang;
+    if (detected && detected !== lang) { setLang(detected); localStorage.setItem("twiggy-lang", detected); }
     if (/confirm order/i.test(text) && confirmation) return confirmOrder();
     setView("chat");
     setMsgs((m) => [...m, { role: "user", text }]);
@@ -238,7 +290,7 @@ export default function Home() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: auth(tok),
-        body: JSON.stringify({ message: text, lang }),
+        body: JSON.stringify({ message: text, lang: useLang }),
       });
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
@@ -256,12 +308,17 @@ export default function Home() {
         for (const part of parts) {
           if (!part.startsWith("data: ")) continue;
           const e = JSON.parse(part.slice(6));
-          if (e.type === "tool") setMsgs((m) => [...m, { role: "tool", tool: e }]);
+          if (e.type === "tool")
+            setMsgs((m) => {
+              const i = m.findIndex((x) => x.role === "tool" && x.tool.id === e.id);
+              if (i >= 0) { const next = [...m]; next[i] = { role: "tool", tool: e }; return next; }
+              return [...m, { role: "tool", tool: e }];
+            });
           if (e.type === "text") {
             setMsgs((m) => [...m, { role: "genie", text: e.text }]);
             if (voiceReply && window.speechSynthesis) {
               const u = new SpeechSynthesisUtterance(e.text.replace(/[*#]/g, ""));
-              u.lang = LANGS.find((l) => l.code === lang)!.speech;
+              u.lang = LANGS.find((l) => l.code === useLang)!.speech;
               speechSynthesis.speak(u);
             }
           }
@@ -463,6 +520,31 @@ export default function Home() {
     }
   }
 
+  async function refreshPreview(extra: any = {}) {
+    if (!cart?.cart_id) return;
+    const pv = await fetch("/api/orders", { method: "POST", headers: auth(),
+      body: JSON.stringify({ action: "preview", cart_id: cart.cart_id, coupon_code: coupon || undefined, scheduled_for: schedule || undefined, ...extra }) });
+    const d = await pv.json();
+    if (!pv.ok) { toast("error", errText(d, "Preview failed")); return; }
+    setConfirmation(d); setCart(d.cart);
+    if (d.cart.coupon?.applied) toast("success", `🎟️ ${d.cart.coupon.code}: ${d.cart.coupon.label} · −₹${d.cart.discount_inr}`);
+  }
+  async function changeQty(item: any, qty: number) {
+    const res = await fetch("/api/cart", { method: "PATCH", headers: auth(),
+      body: JSON.stringify({ cart_id: cart.cart_id, dish_id: item.dish_id, quantity: qty }) });
+    const d = await res.json();
+    if (!res.ok) { toast("error", `🛡️ ${errText(d, "Blocked")}`); return; }
+    setCart(d.cart);
+    if (d.cart.items.length) {
+      const pv = await fetch("/api/orders", { method: "POST", headers: auth(),
+        body: JSON.stringify({ action: "preview", cart_id: d.cart.cart_id, coupon_code: coupon || undefined, scheduled_for: schedule || undefined }) });
+      const pd = await pv.json(); if (pv.ok) { setConfirmation(pd); setCart(pd.cart); }
+    } else setConfirmation(null);
+  }
+  async function reorder(o: any) {
+    for (const i of o.items || []) await addDish({ id: i.dish_id, name: i.name });
+    setView("chat"); toast("success", "🔁 Reorder added — confirm to place it again");
+  }
   async function clearCart() {
     try {
       const res = await fetch("/api/cart", { method: "DELETE", headers: auth() });
@@ -526,12 +608,43 @@ export default function Home() {
               </option>
             ))}
           </select>
+          <a className="btn btn-small" href="/metrics">📊 Metrics</a>
+          <button type="button" className="btn btn-small" onClick={toggleTheme} aria-label="Toggle theme">{theme === "dark" ? "☀️ Light" : "🌙 Dark"}</button>
+          {installEvt && <button type="button" className="btn btn-small" onClick={async () => { installEvt.prompt(); setInstallEvt(null); }}>📲 Install app</button>}
           <button type="button" className="btn btn-amber" onClick={() => setView("profile")}>
             👤 {profile.diet} · {profile.city} · ₹{profile.budget}
           </button>
         </div>
       </header>
 
+      <div className="wrap hero">
+        <div>
+          <h2 className="hero-title">Craving something? <span className="accent">Just ask the Genie.</span></h2>
+          <p className="muted">Voice or text in English · हिन्दी · தமிழ் · తెలుగు · ಕನ್ನಡ — diet &amp; allergen guardrails enforced in code, confirmation before every order.</p>
+          <div className="suggestions">
+            {["Spicy veg under ₹300", "Dessert under ₹150", "Chicken biryani for two", "Light Jain lunch"].map((x) => (
+              <button key={x} type="button" className="chip chip-cta" onClick={() => send(x)}>{x}</button>
+            ))}
+          </div>
+        </div>
+        <FoodArt cuisine="Biryani" label="Twiggy Genie" big />
+      </div>
+      {reco?.dishes?.length > 0 && (
+        <div className="wrap">
+          <h3 className="reco-title">✨ For you · {reco.slot} in {reco.city} <span className="muted small">({reco.diet}-safe, within ₹{profile.budget})</span></h3>
+          <div className="reco-row" role="list" aria-label="Recommendations">
+            {reco.dishes.map((d: any) => (
+              <article key={d.id + d.restaurant_name} className="card reco-card" role="listitem">
+                <FoodArt cuisine={d.cuisine} label={d.name} />
+                <b>{d.name}</b>
+                <span className="muted small">{d.restaurant_name} · ★{d.rating} · ⏱{d.eta_minutes}m</span>
+                <span className="row-between"><b>₹{d.price_inr}</b>
+                  <button type="button" className="btn btn-small btn-amber" disabled={addingId === d.id} onClick={() => addDish(d)}>+ Add</button></span>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="wrap">
         <nav aria-label="Primary">
           <div className="tabs" role="tablist" aria-label="Views">
@@ -561,9 +674,18 @@ export default function Home() {
               <div className="chat-log" role="log" aria-live="polite" aria-label={t.chat}>
                 {msgs.map((m, i) =>
                   m.role === "tool" ? (
-                    <div key={i} className={`tool-trace${m.tool.status === "error" ? " error" : ""}`}>
-                      🔧 {m.tool.name}({JSON.stringify(m.tool.args)}){" "}
-                      {m.tool.status === "error" ? "→ ⚠️ " + m.tool.error : "→ ✓"}
+                    <div key={m.tool.id || i} className={`tool-trace${m.tool.status === "error" ? " error" : ""}`}>
+                      <span className="trace-icon" aria-hidden="true">{m.tool.icon || "🔧"}</span>
+                      <span className="trace-summary">{m.tool.summary || m.tool.name.replaceAll("_", " ")}</span>
+                      {m.tool.guardrail && <span className="badge badge-safe" title="Genie Guard checked diet & allergens">🛡️ Guard</span>}
+                      <span className={`trace-status ${m.tool.status}`}>
+                        {m.tool.status === "running" ? "…" : m.tool.status === "error" ? "⚠️" : "✓"}
+                        {m.tool.duration_ms != null && m.tool.status !== "running" ? ` ${m.tool.duration_ms}ms` : ""}
+                      </span>
+                      <details className="trace-details">
+                        <summary>details</summary>
+                        <code>{m.tool.name}({JSON.stringify(m.tool.args)})</code>
+                      </details>
                     </div>
                   ) : (
                     <div key={i} className={`msg-row ${m.role}`}>
@@ -783,13 +905,27 @@ export default function Home() {
                 </div>
               ) : (
                 <>
+                  <div className="suggestions" role="group" aria-label="Sort">
+                    {([["best","✨ Best match"],["cheapest","💸 Cheapest"],["fastest","⚡ Fastest"],["rated","★ Best rated"]] as const).map(([k,label]) => (
+                      <button key={k} type="button" className="chip" aria-pressed={sort===k} onClick={() => setSort(k)}>{label}</button>
+                    ))}
+                  </div>
+                  {browse.list.length > 1 && (
+                    <div className="card compare-strip" aria-label="Compare top options">
+                      <b>⚖️ Compare</b>
+                      {[...browse.list].sort((a,b)=>(a.cheapest_safe_dish_inr??9999)-(b.cheapest_safe_dish_inr??9999)).slice(0,3).map((r) => (
+                        <span key={r.id} className="compare-item">{r.name}: from ₹{r.cheapest_safe_dish_inr} · ⏱{r.eta_minutes}m · ★{r.rating}</span>
+                      ))}
+                    </div>
+                  )}
                   <p className="muted" aria-live="polite">
                     {browse.list.length} {t.results} · {filters.city} · {profile.diet}
                     {profile.allergens.length ? ` · 🚫 ${profile.allergens.join(", ")}` : ""}
                   </p>
                   <div className="grid">
-                    {browse.list.map((r) => (
+                    {[...browse.list].sort((a,b)=> sort==="cheapest" ? (a.cheapest_safe_dish_inr??9999)-(b.cheapest_safe_dish_inr??9999) : sort==="fastest" ? a.eta_minutes-b.eta_minutes : sort==="rated" ? b.rating-a.rating : b.rating-a.rating || a.eta_minutes-b.eta_minutes).map((r) => (
                       <article key={r.id} className="card rest-card">
+                        <FoodArt cuisine={r.cuisine} label={r.name} />
                         <div className="row-between">
                           <h3>{r.name}</h3>
                           <button
@@ -937,6 +1073,8 @@ export default function Home() {
                           .join("  →  ")}
                       </p>
                     )}
+                    <TrackingMap order={o} />
+                    <button type="button" className="btn btn-small btn-amber" onClick={() => reorder(o)}>🔁 Reorder</button>{" "}
                     <button
                       type="button"
                       className="btn btn-small"
@@ -1061,7 +1199,7 @@ export default function Home() {
           )}
         </main>
 
-        <aside aria-label={t.cart}>
+        <aside aria-label={t.cart} className={`cart-aside${cartOpen ? " open" : ""}`}>
           <section className="card" aria-labelledby="cart-heading">
             <h2 id="cart-heading" style={{ fontSize: 18 }}>
               🛒 {t.cart}
@@ -1081,19 +1219,40 @@ export default function Home() {
                 {cart.items.map((i: any) => (
                   <div key={i.dish_id} className="row-between" style={{ marginTop: 8 }}>
                     <span>
-                      {i.name} × {i.quantity}
+                      {i.name}
                       <br />
-                      <small className="muted">
-                        {i.dish_id} · {i.veg_type} · 🌶{i.spice_level}
-                      </small>
+                      <small className="muted">{i.veg_type} · 🌶{i.spice_level} · ₹{i.unit_price_inr}</small>
+                      <span className="qty-controls">
+                        <button type="button" aria-label={`Remove one ${i.name}`} onClick={() => changeQty(i, i.quantity - 1)}>−</button>
+                        <b aria-label="quantity">{i.quantity}</b>
+                        <button type="button" aria-label={`Add one ${i.name}`} onClick={() => changeQty(i, i.quantity + 1)}>+</button>
+                      </span>
                     </span>
                     <b>₹{i.line_total_inr}</b>
                   </div>
                 ))}
                 <hr style={{ borderColor: "#3b3670" }} />
                 <Row k="Subtotal" v={cart.subtotal_inr} />
-                <Row k="Delivery" v={cart.delivery_fee_inr} />
-                <Row k="Taxes (5%)" v={cart.taxes_inr} />
+                <Row k={cart.delivery_fee_inr === 0 ? "Delivery (FREE)" : "Delivery"} v={cart.delivery_fee_inr} />
+                <Row k="GST (5%)" v={cart.taxes_inr} />
+                {cart.discount_inr > 0 && <div className="row-between" style={{ color: "var(--green)" }}><span>🎟️ {cart.coupon?.code} discount</span><span>−₹{cart.discount_inr}</span></div>}
+                <form className="coupon-row" onSubmit={(e) => { e.preventDefault(); refreshPreview(); }}>
+                  <label className="sr-only" htmlFor="coupon">Coupon code</label>
+                  <input id="coupon" className="inp" value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} placeholder="Coupon: GENIE10 / FIRST50 / FREEDEL" />
+                  <button type="submit" className="btn btn-small">Apply</button>
+                </form>
+                <label className="field">🕐 Schedule for later
+                  <input type="datetime-local" className="inp" value={schedule} onChange={(e) => { setSchedule(e.target.value); }} onBlur={() => refreshPreview()} />
+                </label>
+                {cart.scheduled_for && <p className="small muted">Scheduled: {new Date(cart.scheduled_for).toLocaleString()}</p>}
+                <label className="field">👥 Split bill between
+                  <span className="qty-controls">
+                    <button type="button" aria-label="Fewer people" onClick={() => setGroupPeople(Math.max(1, groupPeople - 1))}>−</button>
+                    <b>{groupPeople}</b>
+                    <button type="button" aria-label="More people" onClick={() => setGroupPeople(Math.min(20, groupPeople + 1))}>+</button>
+                    <span className="muted small">₹{Math.ceil(cart.total_inr / groupPeople)} each</span>
+                  </span>
+                </label>
                 <div className="row-between" style={{ fontSize: 18, marginTop: 8 }}>
                   <b>{t.total}</b>
                   <b>₹{cart.total_inr}</b>
@@ -1121,8 +1280,10 @@ export default function Home() {
                 📦 {t.tracking}
               </h2>
               <p className="muted">
-                {order.restaurant_name} · ₹{order.total_inr} · <b>{order.status}</b>
+                {order.restaurant_name} · ₹{order.total_inr} · <b>{String(order.status).replaceAll("_", " ")}</b>
+                {order.scheduled_for ? ` · 🕐 ${new Date(order.scheduled_for).toLocaleString()}` : ""}
               </p>
+              <TrackingMap order={order} />
               {order.timeline.map((s: any) => (
                 <div
                   key={s.step}
@@ -1205,6 +1366,14 @@ export default function Home() {
         </aside>
       </div>
 
+      <button type="button" className="cart-fab" onClick={() => setCartOpen(!cartOpen)} aria-expanded={cartOpen}>
+        🛒 {cart?.items?.length ? `${cart.items.reduce((n: number, i: any) => n + i.quantity, 0)} · ₹${cart.total_inr}` : t.cart}
+      </button>
+      <nav className="bottom-nav" aria-label="Mobile">
+        {tabs.map((tab) => (
+          <button key={tab.id} type="button" aria-current={view === tab.id} onClick={() => setView(tab.id)}>{tab.label}</button>
+        ))}
+      </nav>
       <footer className="wrap site-footer">
         <nav aria-label="Footer">
           <a href="/api/openapi.json">{t.docs}</a>
@@ -1408,5 +1577,57 @@ function DishRow({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Generated SVG food art per cuisine — no external/copyrighted images. */
+function FoodArt({ cuisine, label, big }: { cuisine?: string; label: string; big?: boolean }) {
+  const palettes: Record<string, [string, string, string]> = {
+    Biryani: ["#f59e0b", "#b45309", "#78350f"], "South Indian": ["#22c55e", "#15803d", "#14532d"],
+    "North Indian": ["#f97316", "#c2410c", "#7c2d12"], Chinese: ["#ef4444", "#991b1b", "#450a0a"],
+    Desserts: ["#ec4899", "#be185d", "#500724"], Healthy: ["#14b8a6", "#0f766e", "#042f2e"],
+    Seafood: ["#38bdf8", "#0369a1", "#082f49"], "Street Food": ["#eab308", "#a16207", "#422006"],
+  };
+  const [a, b, c] = palettes[cuisine || ""] || ["#8b5cf6", "#6d28d9", "#2e1065"];
+  const id = (cuisine || "genie").replace(/\W/g, "") + (big ? "big" : label.replace(/\W/g, "").slice(0, 8));
+  return (
+    <svg className={`food-art${big ? " big" : ""}`} viewBox="0 0 320 140" role="img" aria-label={label} preserveAspectRatio="xMidYMid slice">
+      <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor={a} /><stop offset="60%" stopColor={b} /><stop offset="100%" stopColor={c} />
+      </linearGradient></defs>
+      <rect width="320" height="140" fill={`url(#${id})`} />
+      <circle cx="160" cy="78" r="46" fill="#fff7ed" opacity="0.95" />
+      <circle cx="160" cy="78" r="34" fill={a} />
+      <circle cx="146" cy="66" r="7" fill="#fff" opacity="0.8" /><circle cx="172" cy="84" r="6" fill={c} opacity="0.7" />
+      <circle cx="158" cy="90" r="5" fill="#16a34a" /><circle cx="176" cy="64" r="4" fill="#dc2626" />
+      <path d="M40 120 Q160 96 280 120" stroke="#fff" strokeWidth="3" fill="none" opacity="0.5" />
+      <text x="16" y="30" fill="#fff" fontSize="15" fontWeight="700">{cuisine || "Twiggy Genie"}</text>
+    </svg>
+  );
+}
+
+/** SVG live-tracking map: restaurant -> rider -> home, progress by status. */
+function TrackingMap({ order }: { order: any }) {
+  const steps = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
+  const idx = Math.max(0, steps.indexOf(order.status));
+  const pct = order.status === "CANCELLED" ? 0 : idx / (steps.length - 1);
+  const x = 36 + pct * 248, y = 96 - Math.sin(pct * Math.PI) * 44;
+  const etaLeft = Math.max(0, Math.round((order.eta_minutes || 30) * (1 - pct)));
+  return (
+    <figure className="tracking-map" aria-label={`Tracking map, ${String(order.status).replaceAll("_", " ")}, about ${etaLeft} minutes away`}>
+      <svg viewBox="0 0 320 130" role="img">
+        <rect width="320" height="130" rx="14" fill="#141233" />
+        {[24, 56, 88].map((yy) => <line key={yy} x1="0" y1={yy} x2="320" y2={yy} stroke="#2c2870" strokeWidth="6" />)}
+        {[60, 130, 200, 262].map((xx) => <line key={xx} x1={xx} y1="0" x2={xx} y2="130" stroke="#2c2870" strokeWidth="6" />)}
+        <path d="M36 96 Q160 8 284 96" stroke="#4c4685" strokeWidth="4" fill="none" strokeDasharray="7 6" />
+        <path d="M36 96 Q160 8 284 96" stroke="#f59e0b" strokeWidth="4" fill="none" strokeDasharray="340" strokeDashoffset={340 * (1 - pct)} />
+        <circle cx="36" cy="96" r="13" fill="#f59e0b" /><text x="36" y="101" textAnchor="middle" fontSize="13">🍽</text>
+        <circle cx="284" cy="96" r="13" fill="#22c55e" /><text x="284" y="101" textAnchor="middle" fontSize="13">⌂</text>
+        <g className="rider"><circle cx={x} cy={y} r="14" fill="#fff" /><text x={x} y={y + 5} textAnchor="middle" fontSize="14">🛵</text></g>
+      </svg>
+      <figcaption className="small muted">
+        {order.status === "DELIVERED" ? "Delivered 🎉" : order.status === "CANCELLED" ? "Cancelled" : `ETA ~${etaLeft} min · ${String(order.status).replaceAll("_", " ")}`}
+      </figcaption>
+    </figure>
   );
 }

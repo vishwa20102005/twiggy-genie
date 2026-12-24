@@ -47,11 +47,26 @@ check cannot.
 | **Product UI** | Chat · Browse · Favourites · Orders · Profile tabs, full-menu modal (guardrail-blocked adds explain why), favourites + order history + profile editing persisted in localStorage, toasts/skeletons/empty + error states, keyboard shortcuts (`/` chat, `Esc` close), accessible landmarks/focus, installable PWA (manifest + icons) |
 | **Guardrails** | Allergen + diet enforcement at add/preview/place, signed confirmation ids, ₹2,000 high-value re-ask, closed-restaurant refusal, prompt-injection sanitization — all in code ([`lib/guardrails.ts`](lib/guardrails.ts)) |
 | **Backend** | zod validation on every REST/MCP input, one typed error envelope, structured JSON logs with request ids, in-memory rate limits, security/cache headers, `/api/health`, `/api/metrics` + `/metrics` dashboard, `/api/openapi.json`, repository layer with a documented Postgres swap |
-| **Quality** | ESLint + strict TypeScript + Prettier, dataset validation, 21 HTTP/MCP integration tests, 40-intent eval harness, GitHub Actions CI on every push/PR |
+| **Quality** | ESLint + strict TypeScript + Prettier, dataset validation, 23 HTTP/MCP integration tests, 40-intent eval harness, GitHub Actions CI on every push/PR |
 
-Requirement-by-requirement status (M1–M6, G1–G3) is in
-[ARCHITECTURE.md](ARCHITECTURE.md); the module tour is in
-[CODE_WALKTHROUGH.md](CODE_WALKTHROUGH.md).
+### Round 2 requirements checklist (audited 2026-12-24)
+
+| Req | Status | Where |
+|---|---|---|
+| M1 Auth + profile (address/diet/allergens/budget, per-user isolation) | ✅ | signup/login, demo login, profile tab, eval token |
+| M2 Commerce API (filters, ETA = prep + travel, lifecycle, closed = no orders) | ✅ | `/api/restaurants`, cart, orders simulator |
+| M3 MCP server (Streamable HTTP, per-user Bearer, 8 typed tools) | ✅ | `POST /mcp`, exact contract below |
+| M4 Genie agent (multi-turn, clarifying questions, confirm before ordering) | ✅ | streaming chat, chips, confirmation card |
+| M5 Guardrails in code (allergen/diet, >₹2,000 re-ask, injection-proof) | ✅ | `lib/guardrails.ts`, Genie Guard audit |
+| M6 Evals ≥25 intents (success, violations, tool calls, latency, cost) | ✅ | 40 intents: 39/40, 0 violations, ₹0 |
+| G1 Streaming + visible tool trace | ✅ | human-readable trace cards, raw JSON collapsed, signed ids masked |
+| G2 Preference memory | ✅ | "your usual", favourites, profile persisted |
+| G3 Live order tracking | ✅ | SVG rider map, ETA countdown, status toasts, polling |
+| Bonus | ✅ | voice in/out, Hinglish, 5 languages + script auto-detect, group order + split bill, coupons (`GENIE10`/`FIRST50`/`FREEDEL`, server-validated), scheduled orders, reorder, recommendations, compare/sort, dark/light theme, PWA install, metrics charts |
+
+Design research behind the UX: [docs/RESEARCH.md](docs/RESEARCH.md).
+Requirement detail is in [ARCHITECTURE.md](ARCHITECTURE.md); the module
+tour is in [CODE_WALKTHROUGH.md](CODE_WALKTHROUGH.md).
 
 ## Quickstart
 
@@ -233,7 +248,7 @@ eval script exits non-zero on any guardrail violation or < 95% success.
 npm run lint && npm run typecheck        # ESLint (Next core-web-vitals) + strict TS
 npm run validate-data && npm run seed    # dataset integrity + seed summary
 npm run build && npm run start -- -p 3100
-BASE_URL=http://localhost:3100 npm test  # 21 HTTP/MCP integration tests
+BASE_URL=http://localhost:3100 npm test  # 23 HTTP/MCP integration tests
 BASE_URL=http://localhost:3100 npm run eval
 ```
 

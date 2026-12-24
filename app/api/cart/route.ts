@@ -1,4 +1,4 @@
-import { addToCart, clearCart, viewCart } from "@/lib/commerce";
+import { addToCart, clearCart, updateCart, viewCart } from "@/lib/commerce";
 import { beginRequest, body, errorResponse, json, queryParams, requireUser, validate } from "@/lib/http";
 import { cartQuerySchema, toolSchemas } from "@/lib/schemas";
 
@@ -32,4 +32,10 @@ export async function DELETE(req: Request) {
   } catch (e) {
     return errorResponse(e, ctx);
   }
+}
+
+export async function PATCH(req: Request) {
+  const ctx = beginRequest(req);
+  try { return json(updateCart(requireUser(req), await body(req)), 200, ctx); }
+  catch (e) { return errorResponse(e, ctx); }
 }

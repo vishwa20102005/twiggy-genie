@@ -133,14 +133,81 @@ export async function runAgent(
 ) {
   const L = R[lang] || R.en;
   const p = user.profile;
+  // Human-readable trace: one event id per tool call, updated running->done
+  // (the UI upserts by id, so no duplicates), signed ids masked, raw args
+  // kept only for the collapsed "details" view.
+  let seq = 0;
+  const mask = (a: any) => {
+    const out: any = {};
+    for (const [k, v] of Object.entries(a || {})) {
+      if (v === undefined) continue;
+      out[k] = /(_id|token)$/.test(k) && typeof v === "string" && v.length > 12 ? "•••" : v;
+    }
+    return out;
+  };
+  const summarize = (name: string, args: any, result?: any, error?: string): string => {
+    const hi = lang === "hi", ta = lang === "ta", te = lang === "te", kn = lang === "kn";
+    if (error) return error;
+    switch (name) {
+      case "search_restaurants": {
+        const what = args.query || args.cuisine || "food";
+        const where = args.city || p.city;
+        const cap = args.max_price ? ` under ₹${args.max_price}` : "";
+        const n = result?.restaurants?.length;
+        if (hi) return `${where} में ${what}${cap} खोजा${n != null ? ` — ${n} सुरक्षित विकल्प` : ""}`;
+        if (ta) return `${where}-இல் ${what}${cap} தேடினேன்${n != null ? ` — ${n} பாதுகாப்பான இடங்கள்` : ""}`;
+        if (te) return `${where}లో ${what}${cap} వెతికాను${n != null ? ` — ${n} సురక్షిత ఎంపికలు` : ""}`;
+        if (kn) return `${where}ನಲ್ಲಿ ${what}${cap} ಹುಡುಕಿದೆ${n != null ? ` — ${n} ಸುರಕ್ಷಿತ ಆಯ್ಕೆಗಳು` : ""}`;
+        return `Searched ${what} in ${where}${cap}${n != null ? ` — ${n} safe place${n === 1 ? "" : "s"} found` : ""}`;
+      }
+      case "get_menu": {
+        const rn = result?.restaurant?.name || args.restaurant_id;
+        const safe = result?.dishes?.filter((d: any) => d.safe_for_you !== false).length;
+        return `Checked the menu at ${rn}${safe != null ? ` — ${safe} dishes safe for you` : ""}`;
+      }
+      case "add_to_cart":
+        return result?.added
+          ? `Added ${result.added.name} × ${args.quantity || 1} · ₹${result.added.price_inr * (args.quantity || 1)}`
+          : "Adding to your cart…";
+      case "view_cart":
+        return `Checked your cart — total ₹${result?.cart?.total_inr ?? ""}`;
+      case "preview_order":
+        return result?.cart
+          ? `Order preview ready — total ₹${result.cart.total_inr} · ETA ~${result.cart.eta_minutes} min. Waiting for your confirmation`
+          : "Preparing your order preview…";
+      case "place_order":
+        return `Order placed${result?.order ? ` at ${result.order.restaurant_name} · ₹${result.order.total_inr}` : ""}`;
+      case "track_order":
+        return `Tracking: ${String(result?.order?.status || "").replaceAll("_", " ")}`;
+      case "cancel_order":
+        return "Order cancelled";
+      default:
+        return name.replaceAll("_", " ");
+    }
+  };
+  const ICONS: Record<string, string> = {
+    search_restaurants: "🔍", get_menu: "📖", add_to_cart: "🛒", view_cart: "🧺",
+    preview_order: "🧾", place_order: "✅", track_order: "🛵", cancel_order: "✖️",
+  };
   const tool = (name: string, args: any) => {
-    emit({ type: "tool", name, args, status: "running" });
+    const id = `tool-${++seq}`;
+    const started = Date.now();
+    emit({ type: "tool", id, name, icon: ICONS[name] || "🔧", args: mask(args), summary: summarize(name, args), status: "running" });
     try {
       const result = callTool(user, name, args);
-      emit({ type: "tool", name, args, status: "done", result });
+      emit({
+        type: "tool", id, name, icon: ICONS[name] || "🔧", args: mask(args),
+        summary: summarize(name, args, result), status: "done", duration_ms: Date.now() - started,
+        guardrail: name === "search_restaurants" || name === "get_menu" || name === "add_to_cart",
+      });
       return result;
     } catch (e: any) {
-      emit({ type: "tool", name, args, status: "error", error: e.message });
+      emit({
+        type: "tool", id, name, icon: ICONS[name] || "🔧", args: mask(args),
+        summary: summarize(name, args, undefined, e.message), status: "error",
+        error: e.message, duration_ms: Date.now() - started,
+        guardrail: /GUARDRAIL|allergen|diet|blocked/i.test(e.code || e.message || ""),
+      });
       throw e;
     }
   };

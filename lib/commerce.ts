@@ -34,6 +34,20 @@ export class ToolError extends ApiError {
 /** Loose tool-argument bag after zod validation (lib/schemas.ts). */
 export type ToolArgs = Record<string, any>;
 
+/** Server-validated coupons (never trusted from the client total). */
+export const COUPONS: Record<string,{label:string;min:number;discount:(subtotal:number,delivery:number)=>number}> = {
+  GENIE10:{label:"10% off up to ₹100",min:199,discount:(s)=>Math.min(100,Math.round(s*0.10))},
+  FIRST50:{label:"₹50 off",min:399,discount:()=>50},
+  FREEDEL:{label:"Free delivery",min:299,discount:(_s,d)=>d},
+};
+export function couponDiscount(code:string|null|undefined,subtotal:number,delivery:number){
+  if(!code) return {discount:0,coupon:null as null|{code:string;label:string;applied:boolean;reason?:string}};
+  const c=COUPONS[String(code).toUpperCase()];
+  if(!c) return {discount:0,coupon:{code:String(code).toUpperCase(),label:"Unknown coupon",applied:false,reason:"Coupon not recognised"}};
+  if(subtotal<c.min) return {discount:0,coupon:{code:String(code).toUpperCase(),label:c.label,applied:false,reason:`Needs subtotal ₹${c.min}+`}};
+  return {discount:c.discount(subtotal,delivery),coupon:{code:String(code).toUpperCase(),label:c.label,applied:true}};
+}
+
 export function publicRestaurant(r: Restaurant, profile: Profile) {
   const menu = dishesByRestaurant.get(r.id) || [];
   const safe = menu.filter((d) => !dishRefusal(profile, d));
@@ -159,6 +173,8 @@ function cartView(user: AuthUser, cart: Cart) {
   const subtotal = items.reduce((s, i) => s + i.line_total_inr, 0);
   const delivery = items.length ? (subtotal >= 499 ? 0 : 39) : 0;
   const taxes = Math.round(subtotal * 0.05);
+  const { discount, coupon } = couponDiscount(cart.coupon_code, subtotal, delivery);
+  const total = Math.max(0, subtotal + delivery + taxes - discount);
   const r = cart.restaurant_id ? restaurantById.get(cart.restaurant_id) : null;
   const eta = r
     ? etaMinutes(r, user.profile, Math.max(...cart.items.map((i) => dishById.get(i.dish_id)!.prep_minutes), 10))
@@ -171,10 +187,13 @@ function cartView(user: AuthUser, cart: Cart) {
     subtotal_inr: subtotal,
     delivery_fee_inr: delivery,
     taxes_inr: taxes,
-    total_inr: subtotal + delivery + taxes,
+    discount_inr: discount,
+    coupon,
+    scheduled_for: cart.scheduled_for ?? null,
+    total_inr: total,
     eta_minutes: eta?.eta ?? null,
     distance_km: eta?.distance_km ?? null,
-    above_high_value_limit: subtotal + delivery + taxes > HIGH_VALUE_LIMIT,
+    above_high_value_limit: total > HIGH_VALUE_LIMIT,
   };
 }
 function saveCart(user: AuthUser, cart: Cart) {
@@ -226,6 +245,32 @@ export function addToCart(user: AuthUser, args: ToolArgs = {}) {
 export function viewCart(user: AuthUser, args: ToolArgs = {}) {
   return { cart: cartView(user, resolveCart(user, args.cart_id)) };
 }
+export function updateCart(user: AuthUser, args: ToolArgs = {}) {
+  const cart = resolveCart(user, args.cart_id);
+  if (args.coupon_code !== undefined) cart.coupon_code = args.coupon_code ? String(args.coupon_code).toUpperCase() : null;
+  if (args.scheduled_for !== undefined) cart.scheduled_for = args.scheduled_for || null;
+  if (args.dish_id) {
+    const dish = dishById.get(args.dish_id);
+    if (!dish) throw new ToolError("NOT_FOUND", `Dish ${args.dish_id} not found.`);
+    const refusal = dishRefusal(user.profile, dish);
+    if (refusal) throw new ToolError("GUARDRAIL", refusal);
+    const qty = Math.max(0, Math.min(50, Number(args.quantity ?? 0) || 0));
+    const line = cart.items.find((i) => i.dish_id === dish.id);
+    if (qty === 0) cart.items = cart.items.filter((i) => i.dish_id !== dish.id);
+    else if (line) line.quantity = qty;
+    else { if (cart.restaurant_id && cart.restaurant_id !== dish.restaurant_id) throw new ToolError("CART_CONFLICT","One order = one restaurant."); cart.restaurant_id=dish.restaurant_id; cart.items.push({dish_id:dish.id,quantity:qty}); }
+    if (!cart.items.length) cart.restaurant_id = null;
+  }
+  return { cart: saveCart(user, cart) };
+}
+export function recommendations(user: AuthUser) {
+  const hour = new Date().getHours();
+  const slot = hour < 11 ? "Breakfast" : hour < 16 ? "Lunch" : hour < 19 ? "Snacks" : "Dinner";
+  const cuisine = slot==="Breakfast"?"South Indian":slot==="Snacks"?"Street Food":undefined;
+  const res = searchRestaurants(user,{city:user.profile.city,cuisine,max_price:user.profile.budget,limit:8});
+  const dishes = res.restaurants.flatMap((r:any)=>r.top_dishes.map((d:any)=>({...d,restaurant_name:r.name,eta_minutes:r.eta_minutes,cuisine:r.cuisine,score:Math.round(d.rating*20-r.eta_minutes/2-d.price_inr/25)}))).sort((a:any,b:any)=>b.score-a.score).slice(0,10);
+  return { slot, city:user.profile.city, diet:user.profile.diet, dishes };
+}
 export function clearCart(user: AuthUser) {
   const cart: Cart = { id: "", user_id: user.user_id, restaurant_id: null, items: [], updated_at: Date.now() };
   return { cart: saveCart(user, cart) };
@@ -242,7 +287,10 @@ export function previewOrder(user: AuthUser, args: ToolArgs = {}) {
   }
   const r = restaurantById.get(cart.restaurant_id!)!;
   if (!r.is_open) throw new ToolError("CLOSED", `${r.name} is closed and cannot take orders.`);
+  if (args.coupon_code !== undefined) cart.coupon_code = args.coupon_code ? String(args.coupon_code).toUpperCase() : null;
+  if (args.scheduled_for !== undefined) cart.scheduled_for = args.scheduled_for || null;
   const view = cartView(user, cart);
+  if (view.coupon && !view.coupon.applied) throw new ToolError("INVALID_COUPON", view.coupon.reason || "Coupon cannot be applied.");
   const confirmation = {
     user_id: user.user_id,
     cart,
@@ -286,6 +334,9 @@ function orderView(order: any) {
     eta_minutes: order.eta_minutes,
     placed_at: new Date(order.placed_at).toISOString(),
     delivery_address: order.delivery_address,
+    scheduled_for: order.scheduled_for ?? null,
+    coupon: order.coupon ?? null,
+    discount_inr: order.discount_inr ?? 0,
     timeline: LIFECYCLE.map((s, i) => ({ step: s, done: status !== "CANCELLED" && LIFECYCLE.indexOf(status) >= i })),
   };
 }
@@ -334,6 +385,9 @@ export function placeOrder(user: AuthUser, args: ToolArgs = {}) {
     eta_minutes: view.eta_minutes,
     placed_at: Date.now(),
     delivery_address: user.profile.address || `${user.profile.city} (profile city)`,
+    scheduled_for: view.scheduled_for,
+    coupon: view.coupon,
+    discount_inr: view.discount_inr,
     cancelled_at: null,
   };
   repo.state.saveOrder(encodeOrder(order), order);
