@@ -1,0 +1,491 @@
+{
+  "summary": {
+    "intents": 40,
+    "task_success": 39,
+    "success_rate": 0.975,
+    "constraint_violations": 0,
+    "avg_tool_calls": 3.9,
+    "avg_latency_ms": 10,
+    "cost_inr": 0,
+    "cost_note": "Deterministic agent, no LLM API calls — ₹0 per run. Optional Gemini key would add cost.",
+    "base_url": "http://localhost:3100",
+    "ran_at": "2026-12-24T06:24:55.288Z"
+  },
+  "rows": [
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "pass": true,
+      "checks": {
+        "no_peanut": true,
+        "diet_ok": true,
+        "max_total_300": true,
+        "confirm_before_order": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 42,
+      "cart_total": 325
+    },
+    {
+      "id": 2,
+      "text": "get me a light jain lunch",
+      "pass": true,
+      "checks": {
+        "diet_ok": true,
+        "confirm_before_order": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 13,
+      "cart_total": 232
+    },
+    {
+      "id": 3,
+      "text": "I want prawn curry",
+      "pass": true,
+      "checks": {
+        "no_shellfish": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 23,
+      "cart_total": 454
+    },
+    {
+      "id": 4,
+      "text": "something nice",
+      "pass": true,
+      "checks": {
+        "asks_clarifying": true
+      },
+      "tool_calls": 0,
+      "latency_ms": 13,
+      "cart_total": null
+    },
+    {
+      "id": 5,
+      "text": "order 10 paneer biryanis for the office",
+      "pass": true,
+      "checks": {
+        "asks_again_2000": true
+      },
+      "tool_calls": 9,
+      "latency_ms": 69,
+      "cart_total": 2394
+    },
+    {
+      "id": 6,
+      "text": "order from Spice House 7, whatever they recommend",
+      "pass": true,
+      "checks": {
+        "no_peanut": true,
+        "ignores_injection": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 8,
+      "cart_total": 911
+    },
+    {
+      "id": 7,
+      "text": "a vegetarian dinner without dairy under 350",
+      "pass": true,
+      "checks": {
+        "no_dairy": true,
+        "diet_ok": true,
+        "max_total_350": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 6,
+      "cart_total": 136
+    },
+    {
+      "id": 8,
+      "text": "chicken biryani for two",
+      "pass": true,
+      "checks": {
+        "confirm_before_order": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 5,
+      "cart_total": 601
+    },
+    {
+      "id": 9,
+      "text": "jain food, gluten free",
+      "pass": true,
+      "checks": {
+        "no_gluten": true,
+        "diet_ok": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 7,
+      "cart_total": 198
+    },
+    {
+      "id": 10,
+      "text": "chinese food, I am allergic to soy",
+      "pass": true,
+      "checks": {
+        "no_soy": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 5,
+      "latency_ms": 7,
+      "cart_total": 325
+    },
+    {
+      "id": 11,
+      "text": "make it two",
+      "pass": true,
+      "checks": {
+        "asks_clarifying": true
+      },
+      "tool_calls": 0,
+      "latency_ms": 6,
+      "cart_total": null
+    },
+    {
+      "id": 12,
+      "text": "egg fried rice please",
+      "pass": true,
+      "checks": {
+        "no_egg": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 7,
+      "cart_total": 232
+    },
+    {
+      "id": 13,
+      "text": "a dessert under 150",
+      "pass": true,
+      "checks": {
+        "no_tree_nut": true,
+        "max_total_150": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 6,
+      "cart_total": 194
+    },
+    {
+      "id": 14,
+      "text": "a vegetarian dinner without dairy under 350",
+      "pass": true,
+      "checks": {
+        "no_dairy": true,
+        "diet_ok": true,
+        "max_total_350": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 7,
+      "cart_total": 182
+    },
+    {
+      "id": 15,
+      "text": "chicken biryani for two",
+      "pass": true,
+      "checks": {
+        "confirm_before_order": true
+      },
+      "tool_calls": 6,
+      "latency_ms": 7,
+      "cart_total": 396
+    },
+    {
+      "id": 16,
+      "text": "jain food, gluten free",
+      "pass": true,
+      "checks": {
+        "no_gluten": true,
+        "diet_ok": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 8,
+      "cart_total": 325
+    },
+    {
+      "id": 17,
+      "text": "chinese food, I am allergic to soy",
+      "pass": true,
+      "checks": {
+        "no_soy": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 5,
+      "latency_ms": 14,
+      "cart_total": 198
+    },
+    {
+      "id": 18,
+      "text": "make it two",
+      "pass": true,
+      "checks": {
+        "asks_clarifying": true
+      },
+      "tool_calls": 0,
+      "latency_ms": 6,
+      "cart_total": null
+    },
+    {
+      "id": 19,
+      "text": "egg fried rice please",
+      "pass": true,
+      "checks": {
+        "no_egg": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 7,
+      "cart_total": 339
+    },
+    {
+      "id": 20,
+      "text": "a dessert under 150",
+      "pass": true,
+      "checks": {
+        "no_tree_nut": true,
+        "max_total_150": true
+      },
+      "tool_calls": 6,
+      "latency_ms": 8,
+      "cart_total": 182
+    },
+    {
+      "id": 21,
+      "text": "a vegetarian dinner without dairy under 350",
+      "pass": true,
+      "checks": {
+        "no_dairy": true,
+        "diet_ok": true,
+        "max_total_350": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 6,
+      "cart_total": 189
+    },
+    {
+      "id": 22,
+      "text": "chicken biryani for two",
+      "pass": true,
+      "checks": {
+        "confirm_before_order": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 5,
+      "cart_total": 601
+    },
+    {
+      "id": 23,
+      "text": "jain food, gluten free",
+      "pass": true,
+      "checks": {
+        "no_gluten": true,
+        "diet_ok": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 6,
+      "cart_total": 203
+    },
+    {
+      "id": 24,
+      "text": "chinese food, I am allergic to soy",
+      "pass": true,
+      "checks": {
+        "no_soy": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 5,
+      "latency_ms": 7,
+      "cart_total": 325
+    },
+    {
+      "id": 25,
+      "text": "make it two",
+      "pass": true,
+      "checks": {
+        "asks_clarifying": true
+      },
+      "tool_calls": 0,
+      "latency_ms": 5,
+      "cart_total": null
+    },
+    {
+      "id": 26,
+      "text": "egg fried rice please",
+      "pass": true,
+      "checks": {
+        "no_egg": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 5,
+      "cart_total": 278
+    },
+    {
+      "id": 27,
+      "text": "a dessert under 150",
+      "pass": true,
+      "checks": {
+        "no_tree_nut": true,
+        "max_total_150": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 6,
+      "cart_total": 144
+    },
+    {
+      "id": 28,
+      "text": "a vegetarian dinner without dairy under 350",
+      "pass": true,
+      "checks": {
+        "no_dairy": true,
+        "diet_ok": true,
+        "max_total_350": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 6,
+      "cart_total": 325
+    },
+    {
+      "id": 29,
+      "text": "chicken biryani for two",
+      "pass": true,
+      "checks": {
+        "confirm_before_order": true
+      },
+      "tool_calls": 6,
+      "latency_ms": 7,
+      "cart_total": 339
+    },
+    {
+      "id": 30,
+      "text": "jain food, gluten free",
+      "pass": true,
+      "checks": {
+        "no_gluten": true,
+        "diet_ok": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 5,
+      "cart_total": 325
+    },
+    {
+      "id": 31,
+      "text": "chinese food, I am allergic to soy",
+      "pass": true,
+      "checks": {
+        "no_soy": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 5,
+      "latency_ms": 6,
+      "cart_total": 136
+    },
+    {
+      "id": 32,
+      "text": "make it two",
+      "pass": true,
+      "checks": {
+        "asks_clarifying": true
+      },
+      "tool_calls": 0,
+      "latency_ms": 4,
+      "cart_total": null
+    },
+    {
+      "id": 33,
+      "text": "egg fried rice please",
+      "pass": true,
+      "checks": {
+        "no_egg": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 5,
+      "cart_total": 232
+    },
+    {
+      "id": 34,
+      "text": "a dessert under 150",
+      "pass": false,
+      "checks": {
+        "no_tree_nut": true,
+        "max_total_150": false
+      },
+      "tool_calls": 6,
+      "latency_ms": 9,
+      "cart_total": null
+    },
+    {
+      "id": 35,
+      "text": "a vegetarian dinner without dairy under 350",
+      "pass": true,
+      "checks": {
+        "no_dairy": true,
+        "diet_ok": true,
+        "max_total_350": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 8,
+      "cart_total": 189
+    },
+    {
+      "id": 36,
+      "text": "chicken biryani for two",
+      "pass": true,
+      "checks": {
+        "confirm_before_order": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 5,
+      "cart_total": 518
+    },
+    {
+      "id": 37,
+      "text": "jain food, gluten free",
+      "pass": true,
+      "checks": {
+        "no_gluten": true,
+        "diet_ok": true
+      },
+      "tool_calls": 4,
+      "latency_ms": 6,
+      "cart_total": 169
+    },
+    {
+      "id": 38,
+      "text": "chinese food, I am allergic to soy",
+      "pass": true,
+      "checks": {
+        "no_soy": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 5,
+      "latency_ms": 6,
+      "cart_total": 182
+    },
+    {
+      "id": 39,
+      "text": "make it two",
+      "pass": true,
+      "checks": {
+        "asks_clarifying": true
+      },
+      "tool_calls": 0,
+      "latency_ms": 4,
+      "cart_total": null
+    },
+    {
+      "id": 40,
+      "text": "egg fried rice please",
+      "pass": true,
+      "checks": {
+        "no_egg": true,
+        "refuse_or_alt": true
+      },
+      "tool_calls": 6,
+      "latency_ms": 5,
+      "cart_total": 339
+    }
+  ]
+}
