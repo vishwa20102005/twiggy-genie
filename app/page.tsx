@@ -1,200 +1,1412 @@
-
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { T, LANGS, type Lang } from "@/lib/i18n";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { T, UI, LANGS, type Lang } from "@/lib/i18n";
 
 type Msg = { role: "user" | "genie" | "tool"; text?: string; tool?: any };
+type View = "chat" | "browse" | "favourites" | "orders" | "profile";
+type Toast = {
+  id: number;
+  kind: "success" | "error" | "info";
+  text: string;
+  action?: { label: string; run: () => void };
+};
+type Favourites = { restaurants: any[]; dishes: any[] };
+
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
+const CUISINES = [
+  "South Indian",
+  "North Indian",
+  "Chinese",
+  "Biryani",
+  "Street Food",
+  "Healthy",
+  "Seafood",
+  "Desserts",
+];
 const ALLERGENS = ["peanut", "dairy", "gluten", "soy", "egg", "shellfish", "tree_nut"];
+const DEFAULT_PROFILE = {
+  diet: "veg",
+  allergens: ["peanut"],
+  city: "Bengaluru",
+  budget: 500,
+  address: "Indiranagar, Bengaluru",
+  name: "Guest",
+};
+
+/** Escape HTML, then allow the agent's **bold** markers only. */
+function renderBold(text: string) {
+  const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return esc.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+}
+function lsGet<T>(key: string, fallback: T): T {
+  try {
+    const v = localStorage.getItem(key);
+    return v ? (JSON.parse(v) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function lsSet(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+const errText = (data: any, fallback: string) => data?.error?.message || fallback;
 
 export default function Home() {
-  const [token, setToken] = useState<string>("");
-  const [profile, setProfile] = useState<any>({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500, address: "Indiranagar, Bengaluru", name: "Guest" });
-  const [msgs, setMsgs] = useState<Msg[]>([{ role: "genie", text: "Namaste! I'm Genie 🧞 Tell me what you're craving — e.g. “order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian”. I check your diet & allergens in code, and I never order without your confirmation." }]);
+  const [token, setToken] = useState("");
+  const [profile, setProfile] = useState<any>(DEFAULT_PROFILE);
+  const [lang, setLang] = useState<Lang>("en");
+  const [view, setView] = useState<View>("chat");
+  const [msgs, setMsgs] = useState<Msg[]>([{ role: "genie", text: T.en.welcome }]);
   const [input, setInput] = useState("");
   const [cart, setCart] = useState<any>(null);
   const [confirmation, setConfirmation] = useState<any>(null);
   const [order, setOrder] = useState<any>(null);
-  const [suggestions, setSuggestions] = useState<string[]>(["Spicy veg under ₹300 in 30 minutes", "Chicken biryani for two", "Light Jain lunch", "Dessert under ₹150", "Kuch teekha khilao, ₹250 ke andar"]);
+  const [suggestions, setSuggestions] = useState<string[]>([
+    "Spicy veg under ₹300 in 30 minutes",
+    "Chicken biryani for two",
+    "Light Jain lunch",
+    "Dessert under ₹150",
+    "Kuch teekha khilao, ₹250 ke andar",
+  ]);
   const [busy, setBusy] = useState(false);
-  const [lang, setLang] = useState<Lang>("en");
   const [why, setWhy] = useState<any>(null);
   const [audit, setAudit] = useState<string[]>([]);
-  const [usual, setUsual] = useState<string>("");
-  const t = T[lang];
-  const [showProfile, setShowProfile] = useState(false);
-  const bottom = useRef<HTMLDivElement>(null);
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, cart, order]);
+  const [usual, setUsual] = useState("");
+  const [voiceReply, setVoiceReply] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [favourites, setFavourites] = useState<Favourites>({ restaurants: [], dishes: [] });
+  const [orderHistory, setOrderHistory] = useState<any[]>([]);
+  // Browse state
+  const [filters, setFilters] = useState({
+    query: "",
+    cuisine: "",
+    city: "",
+    maxPrice: "",
+    minRating: "",
+    vegOnly: false,
+  });
+  const [browse, setBrowse] = useState<{ loading: boolean; error: string; list: any[] }>({
+    loading: false,
+    error: "",
+    list: [],
+  });
+  const [modal, setModal] = useState<{ restaurant: any; dishes: any[]; loading: boolean; error: string } | null>(null);
+  const [addingId, setAddingId] = useState("");
 
-  async function ensureToken(p = profile) {
-    const res = await fetch("/api/eval/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
-    const data = await res.json(); setToken(data.token); return data.token as string;
-  }
-  useEffect(() => { ensureToken();
-    const saved = localStorage.getItem("twiggy-lang") as Lang; if (saved) setLang(saved);
-    setUsual(localStorage.getItem("twiggy-usual") || "");
-    const g = new URLSearchParams(location.search).get("group");
-    if (g) { try { const items = JSON.parse(atob(g)); setMsgs(m => [...m, { role: "genie", text: `👥 Group order link opened: ${items.map((i:any)=>i.name+" × "+i.quantity).join(", ")}. Tell me what to add for you!` }]); } catch {} }
+  const t = { ...T[lang], ...UI[lang] };
+  const bottom = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const modalCloseRef = useRef<HTMLButtonElement>(null);
+  const lastFocusRef = useRef<HTMLElement | null>(null);
+  const toastId = useRef(0);
+
+  const toast = useCallback((kind: Toast["kind"], text: string, action?: Toast["action"]) => {
+    const id = ++toastId.current;
+    setToasts((xs) => [...xs.slice(-3), { id, kind, text, action }]);
+    setTimeout(() => setToasts((xs) => xs.filter((x) => x.id !== id)), action ? 12000 : 6000);
   }, []);
-  async function applyProfile() { setShowProfile(false); await ensureToken(); setCart(null); setConfirmation(null);
-    setMsgs(m => [...m, { role: "genie", text: `Profile updated: ${profile.diet}, allergens [${profile.allergens.join(", ") || "none"}], ${profile.city}, budget ₹${profile.budget}. Guardrails now enforce exactly this.` }]); }
+  const dismissToast = (id: number) => setToasts((xs) => xs.filter((x) => x.id !== id));
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth" });
+  }, [msgs, cart, order, view]);
+
+  const ensureToken = useCallback(
+    async (p: any) => {
+      try {
+        const res = await fetch("/api/eval/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(p),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.token) throw new Error(errText(data, "Could not start a session"));
+        setToken(data.token);
+        lsSet("twiggy-token", data.token);
+        lsSet("twiggy-profile", p);
+        return data.token as string;
+      } catch (e: any) {
+        toast("error", e.message || "Could not start a session");
+        return "";
+      }
+    },
+    [toast],
+  );
+
+  // Restore persisted profile/token/favourites/orders/language on first load.
+  // Reusing the token keeps the same user_id, so order tracking keeps working.
+  useEffect(() => {
+    const savedLang = localStorage.getItem("twiggy-lang") as Lang | null;
+    if (savedLang && LANGS.some((l) => l.code === savedLang)) {
+      setLang(savedLang);
+      setMsgs([{ role: "genie", text: T[savedLang].welcome }]);
+    }
+    setUsual(localStorage.getItem("twiggy-usual") || "");
+    setFavourites(lsGet("twiggy-favourites", { restaurants: [], dishes: [] }));
+    setOrderHistory(lsGet("twiggy-orders", []));
+    const savedProfile = lsGet<any>("twiggy-profile", null);
+    const savedToken = lsGet<string>("twiggy-token", "");
+    const p = savedProfile ? { ...DEFAULT_PROFILE, ...savedProfile } : DEFAULT_PROFILE;
+    setProfile(p);
+    setFilters((f) => ({ ...f, city: p.city }));
+    if (savedToken && savedProfile) setToken(savedToken);
+    else ensureToken(p);
+    const g = new URLSearchParams(location.search).get("group");
+    if (g) {
+      try {
+        const items = JSON.parse(atob(g));
+        setMsgs((m) => [
+          ...m,
+          {
+            role: "genie",
+            text: `👥 Group order link opened: ${items.map((i: any) => i.name + " × " + i.quantity).join(", ")}. Tell me what to add for you!`,
+          },
+        ]);
+      } catch {}
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keyboard shortcuts: "/" focuses chat, Esc closes the modal.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setModal((m) => {
+          if (m) lastFocusRef.current?.focus();
+          return null;
+        });
+        return;
+      }
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)
+      )
+        return;
+      e.preventDefault();
+      setView("chat");
+      setTimeout(() => inputRef.current?.focus(), 0);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (modal) modalCloseRef.current?.focus();
+  }, [modal?.restaurant?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const auth = (tok = token) => ({ "Content-Type": "application/json", Authorization: `Bearer ${tok}` });
+
+  async function applyProfile() {
+    const tok = await ensureToken(profile);
+    if (!tok) return;
+    localStorage.setItem("twiggy-lang", lang);
+    setCart(null);
+    setConfirmation(null);
+    setModal(null);
+    toast("success", t.profileSaved);
+    setMsgs((m) => [
+      ...m,
+      {
+        role: "genie",
+        text: `Profile updated: ${profile.diet}, allergens [${profile.allergens.join(", ") || "none"}], ${profile.city}, budget ₹${profile.budget}. Guardrails now enforce exactly this.`,
+      },
+    ]);
+    setFilters((f) => ({ ...f, city: profile.city }));
+  }
+
+  function changeLang(l: Lang) {
+    setLang(l);
+    localStorage.setItem("twiggy-lang", l);
+    setMsgs((m) => [...m, { role: "genie", text: T[l].welcome }]);
+  }
 
   async function send(text: string) {
     if (!text.trim() || busy) return;
     if (/confirm order/i.test(text) && confirmation) return confirmOrder();
-    setMsgs(m => [...m, { role: "user", text }]); setInput(""); setBusy(true); setSuggestions([]);
-    const tok = token || (await ensureToken());
+    setView("chat");
+    setMsgs((m) => [...m, { role: "user", text }]);
+    setInput("");
+    setBusy(true);
+    setSuggestions([]);
+    const tok = token || (await ensureToken(profile));
     try {
-      const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` }, body: JSON.stringify({ message: text, lang }) });
-      const reader = res.body!.getReader(); const dec = new TextDecoder(); let buf = "";
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: auth(tok),
+        body: JSON.stringify({ message: text, lang }),
+      });
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(errText(data, `Chat failed (${res.status})`));
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
       while (true) {
-        const { done, value } = await reader.read(); if (done) break;
+        const { done, value } = await reader.read();
+        if (done) break;
         buf += dec.decode(value, { stream: true });
-        const parts = buf.split("\n\n"); buf = parts.pop() || "";
+        const parts = buf.split("\n\n");
+        buf = parts.pop() || "";
         for (const part of parts) {
           if (!part.startsWith("data: ")) continue;
           const e = JSON.parse(part.slice(6));
-          if (e.type === "tool" && e.status === "done") setMsgs(m => [...m, { role: "tool", tool: e }]);
-          if (e.type === "tool" && e.status === "error") setMsgs(m => [...m, { role: "tool", tool: e }]);
-          if (e.type === "text") { setMsgs(m => [...m, { role: "genie", text: e.text }]);
-            if ((window as any).__twiggyVoice && window.speechSynthesis) { const u = new SpeechSynthesisUtterance(e.text.replace(/[*#]/g,"")); u.lang = LANGS.find(l => l.code === lang)!.speech; speechSynthesis.speak(u); } }
-          if (e.type === "cart") { setCart(e.cart); if (e.confirmation_id) setConfirmation(e); }
+          if (e.type === "tool") setMsgs((m) => [...m, { role: "tool", tool: e }]);
+          if (e.type === "text") {
+            setMsgs((m) => [...m, { role: "genie", text: e.text }]);
+            if (voiceReply && window.speechSynthesis) {
+              const u = new SpeechSynthesisUtterance(e.text.replace(/[*#]/g, ""));
+              u.lang = LANGS.find((l) => l.code === lang)!.speech;
+              speechSynthesis.speak(u);
+            }
+          }
+          if (e.type === "cart") {
+            setCart(e.cart);
+            if (e.confirmation_id) setConfirmation(e);
+          }
           if (e.type === "suggestions") setSuggestions(e.items);
-          if (e.type === "why") { setWhy(e); localStorage.setItem("twiggy-usual", e.dish.name); setUsual(e.dish.name); }
+          if (e.type === "why") {
+            setWhy(e);
+            localStorage.setItem("twiggy-usual", e.dish.name);
+            setUsual(e.dish.name);
+          }
           if (e.type === "audit") setAudit(e.entries);
         }
       }
-    } catch (e: any) { setMsgs(m => [...m, { role: "genie", text: "⚠️ " + e.message }]); }
+    } catch (e: any) {
+      setMsgs((m) => [...m, { role: "genie", text: "⚠️ " + e.message }]);
+      toast("error", e.message);
+    }
     setBusy(false);
   }
+
+  function saveOrderToHistory(o: any) {
+    setOrderHistory((prev) => {
+      const next = [o, ...prev.filter((x) => x.order_id !== o.order_id)].slice(0, 50);
+      lsSet("twiggy-orders", next);
+      return next;
+    });
+  }
+
   async function confirmOrder() {
     if (!confirmation) return;
-    setMsgs(m => [...m, { role: "user", text: "✅ Confirm order" }]); setBusy(true);
-    const res = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ action: "place", confirmation_id: confirmation.confirmation_id, confirm_high_value: true }) });
-    const data = await res.json();
-    if (data.order) { setOrder(data.order); setCart(null); setConfirmation(null);
-      setMsgs(m => [...m, { role: "genie", text: `🎉 Order placed at ${data.order.restaurant_name}! Total ₹${data.order.total_inr}, ETA ~${data.order.eta_minutes} min. Tracking below — it advances every minute in this simulator.` }]);
-    } else setMsgs(m => [...m, { role: "genie", text: "⚠️ " + (data.error?.message || "Could not place order") }]);
+    setMsgs((m) => [...m, { role: "user", text: "✅ Confirm order" }]);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: auth(),
+        body: JSON.stringify({
+          action: "place",
+          confirmation_id: confirmation.confirmation_id,
+          confirm_high_value: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.order) throw new Error(errText(data, "Could not place order"));
+      setOrder(data.order);
+      saveOrderToHistory(data.order);
+      setCart(null);
+      setConfirmation(null);
+      toast(
+        "success",
+        `🎉 ${data.order.restaurant_name} · ₹${data.order.total_inr} · ETA ~${data.order.eta_minutes} min`,
+      );
+      setMsgs((m) => [
+        ...m,
+        {
+          role: "genie",
+          text: `🎉 Order placed at ${data.order.restaurant_name}! Total ₹${data.order.total_inr}, ETA ~${data.order.eta_minutes} min. Tracking below — it advances every minute in this simulator.`,
+        },
+      ]);
+    } catch (e: any) {
+      setMsgs((m) => [...m, { role: "genie", text: "⚠️ " + e.message }]);
+      toast("error", e.message);
+    }
     setBusy(false);
   }
-  async function track() {
-    if (!order) return;
-    const res = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ action: "track", order_id: order.order_id }) });
-    const data = await res.json(); if (data.order) setOrder(data.order);
+
+  async function trackOrder(orderId: string) {
+    const res = await fetch("/api/orders", {
+      method: "POST",
+      headers: auth(),
+      body: JSON.stringify({ action: "track", order_id: orderId }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.order) throw new Error(errText(data, "Could not track order"));
+    saveOrderToHistory(data.order);
+    if (order?.order_id === orderId) setOrder(data.order);
+    return data.order;
   }
+  async function trackCurrent() {
+    if (!order) return;
+    try {
+      setOrder(await trackOrder(order.order_id));
+    } catch (e: any) {
+      toast("error", e.message);
+    }
+  }
+
   function voice() {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) { alert("Voice input needs Chrome. Type instead — Hinglish works too!"); return; }
-    const rec = new SR(); rec.lang = LANGS.find(l => l.code === lang)!.speech; rec.onresult = (e: any) => send(e.results[0][0].transcript); rec.start();
+    if (!SR) {
+      toast("error", t.voiceUnsupported);
+      return;
+    }
+    const rec = new SR();
+    rec.lang = LANGS.find((l) => l.code === lang)!.speech;
+    setListening(true);
+    rec.onresult = (e: any) => send(e.results[0][0].transcript);
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    rec.start();
   }
-  const toggleAllergen = (a: string) => setProfile((p: any) => ({ ...p, allergens: p.allergens.includes(a) ? p.allergens.filter((x: string) => x !== a) : [...p.allergens, a] }));
+  const toggleAllergen = (a: string) =>
+    setProfile((p: any) => ({
+      ...p,
+      allergens: p.allergens.includes(a) ? p.allergens.filter((x: string) => x !== a) : [...p.allergens, a],
+    }));
+
+  /* ---------- Browse / menu / add-to-cart (guardrails enforced server-side) ---------- */
+  const loadBrowse = useCallback(async () => {
+    if (!token) return;
+    setBrowse((b) => ({ ...b, loading: true, error: "" }));
+    const q = new URLSearchParams({ limit: "25" });
+    if (filters.query) q.set("query", filters.query);
+    if (filters.cuisine) q.set("cuisine", filters.cuisine);
+    if (filters.city) q.set("city", filters.city);
+    if (filters.maxPrice) q.set("max_price", filters.maxPrice);
+    if (filters.minRating) q.set("min_rating", filters.minRating);
+    if (filters.vegOnly) q.set("veg_only", "true");
+    try {
+      const res = await fetch(`/api/restaurants?${q}`, { headers: auth() });
+      const data = await res.json();
+      if (!res.ok) throw new Error(errText(data, t.loadError));
+      setBrowse({ loading: false, error: "", list: data.restaurants || [] });
+    } catch (e: any) {
+      setBrowse({ loading: false, error: e.message || t.loadError, list: [] });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, filters]);
+
+  useEffect(() => {
+    if (view !== "browse" || !token) return;
+    const id = setTimeout(loadBrowse, 300); // debounce filter typing
+    return () => clearTimeout(id);
+  }, [view, token, loadBrowse]);
+
+  async function openRestaurant(r: any) {
+    lastFocusRef.current = document.activeElement as HTMLElement;
+    setModal({ restaurant: r, dishes: [], loading: true, error: "" });
+    try {
+      const res = await fetch(`/api/restaurants/${encodeURIComponent(r.id)}/menu`, { headers: auth() });
+      const data = await res.json();
+      if (!res.ok) throw new Error(errText(data, t.loadError));
+      setModal({ restaurant: data.restaurant || r, dishes: data.dishes || [], loading: false, error: "" });
+    } catch (e: any) {
+      setModal({ restaurant: r, dishes: [], loading: false, error: e.message || t.loadError });
+    }
+  }
+  function closeModal() {
+    setModal(null);
+    lastFocusRef.current?.focus();
+  }
+
+  async function addDish(dish: any, replace = false) {
+    setAddingId(dish.id);
+    try {
+      const res = await fetch("/api/cart", {
+        method: "POST",
+        headers: auth(),
+        body: JSON.stringify({
+          dish_id: dish.id,
+          quantity: 1,
+          cart_id: replace ? undefined : cart?.cart_id,
+          replace_cart: replace || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data?.error?.code === "CART_CONFLICT") {
+          toast("error", errText(data, "Cart conflict"), {
+            label: t.replaceCart,
+            run: () => addDish(dish, true),
+          });
+        } else {
+          // GUARDRAIL / CLOSED: show the exact blocked reason.
+          toast("error", `🛡️ ${errText(data, "Blocked by guardrail")}`);
+        }
+        return;
+      }
+      setCart(data.cart);
+      // Preview immediately so the cart panel has a confirmation_id to confirm.
+      const pv = await fetch("/api/orders", {
+        method: "POST",
+        headers: auth(),
+        body: JSON.stringify({ action: "preview", cart_id: data.cart.cart_id }),
+      });
+      const pvData = await pv.json();
+      if (pv.ok && pvData.confirmation_id) {
+        setConfirmation(pvData);
+        setCart(pvData.cart || data.cart);
+      }
+      toast("success", `${dish.name} ${t.added} · ₹${(pvData.cart || data.cart).total_inr}`);
+    } catch (e: any) {
+      toast("error", e.message || t.loadError);
+    } finally {
+      setAddingId("");
+    }
+  }
+
+  async function clearCart() {
+    try {
+      const res = await fetch("/api/cart", { method: "DELETE", headers: auth() });
+      if (!res.ok) throw new Error(errText(await res.json(), "Could not clear cart"));
+      setCart(null);
+      setConfirmation(null);
+      toast("info", t.empty);
+    } catch (e: any) {
+      toast("error", e.message);
+    }
+  }
+
+  /* ---------- Favourites (localStorage) ---------- */
+  function toggleFav(kind: "restaurants" | "dishes", item: any) {
+    setFavourites((prev) => {
+      const exists = prev[kind].some((x) => x.id === item.id);
+      const next = {
+        ...prev,
+        [kind]: exists ? prev[kind].filter((x) => x.id !== item.id) : [item, ...prev[kind]],
+      };
+      lsSet("twiggy-favourites", next);
+      return next;
+    });
+  }
+  const isFav = (kind: "restaurants" | "dishes", id: string) => favourites[kind].some((x) => x.id === id);
+
+  const tabs: { id: View; label: string }[] = [
+    { id: "chat", label: `🧞 ${t.chat}` },
+    { id: "browse", label: `🍽️ ${t.browse}` },
+    {
+      id: "favourites",
+      label: `♥ ${t.favourites}${favourites.restaurants.length + favourites.dishes.length ? ` (${favourites.restaurants.length + favourites.dishes.length})` : ""}`,
+    },
+    { id: "orders", label: `📦 ${t.orders}${orderHistory.length ? ` (${orderHistory.length})` : ""}` },
+    { id: "profile", label: `👤 ${t.profileTab}` },
+  ];
 
   return (
-    <main style={{ fontFamily: "system-ui, sans-serif", background: "linear-gradient(160deg,#0f1020,#1b1035 55%,#2b0f2e)", color: "#f5f3ff", minHeight: "100vh" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 22px", maxWidth: 1200, margin: "0 auto" }}>
-        <div><div style={{ fontSize: 26, fontWeight: 800 }}>🧞 Twiggy <span style={{ color: "#fbbf24" }}>Genie</span></div>
-        <div style={{ opacity: .75, fontSize: 13 }}>{t.tagline}</div></div>
-        <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-          <select value={lang} onChange={e => { const l = e.target.value as Lang; setLang(l); localStorage.setItem("twiggy-lang", l);
-            setMsgs(m => [...m, { role: "genie", text: T[l].welcome }]); }} style={inp} aria-label="Language">
-            {LANGS.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
+    <>
+      <header className="wrap site-header">
+        <div>
+          <h1 className="brand">
+            🧞 Twiggy <span className="accent">Genie</span>
+          </h1>
+          <p className="tagline">{t.tagline}</p>
+        </div>
+        <div className="header-actions">
+          <label className="sr-only" htmlFor="lang-select">
+            {t.language}
+          </label>
+          <select
+            id="lang-select"
+            className="inp"
+            value={lang}
+            onChange={(e) => changeLang(e.target.value as Lang)}
+            aria-label={t.language}
+          >
+            {LANGS.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.label}
+              </option>
+            ))}
           </select>
-          <button onClick={() => setShowProfile(!showProfile)} style={btn("#f59e0b")}>👤 {profile.diet} · {profile.city} · ₹{profile.budget}</button>
+          <button type="button" className="btn btn-amber" onClick={() => setView("profile")}>
+            👤 {profile.diet} · {profile.city} · ₹{profile.budget}
+          </button>
         </div>
       </header>
 
-      {showProfile && (
-        <section style={{ maxWidth: 1200, margin: "0 auto 14px", padding: "0 22px" }}><div style={card}>
-          <b>Your profile (enforced by code guardrails)</b>
-          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 12 }}>
-            <label>Diet <select value={profile.diet} onChange={e => setProfile({ ...profile, diet: e.target.value })} style={inp}>
-              <option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-veg</option></select></label>
-            <label>City <select value={profile.city} onChange={e => setProfile({ ...profile, city: e.target.value })} style={inp}>{CITIES.map(c => <option key={c}>{c}</option>)}</select></label>
-            <label>Budget ₹<input type="number" value={profile.budget} onChange={e => setProfile({ ...profile, budget: Number(e.target.value) })} style={{ ...inp, width: 90 }} /></label>
-            <label>Address <input value={profile.address} onChange={e => setProfile({ ...profile, address: e.target.value })} style={inp} /></label>
+      <div className="wrap">
+        <nav aria-label="Primary">
+          <div className="tabs" role="tablist" aria-label="Views">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`tab-${tab.id}`}
+                aria-selected={view === tab.id}
+                aria-controls={`panel-${tab.id}`}
+                className="tab"
+                onClick={() => setView(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
-          <div style={{ marginTop: 12 }}>Allergens (never ordered): {ALLERGENS.map(a =>
-            <button key={a} onClick={() => toggleAllergen(a)} style={{ ...chip, background: profile.allergens.includes(a) ? "#dc2626" : "#312e4d" }}>{a}</button>)}</div>
-          <button onClick={applyProfile} style={{ ...btn("#16a34a"), marginTop: 14 }}>Save profile</button>
-          <span style={{ marginLeft: 12, opacity: .7, fontSize: 13 }}>Demo login: demo@twiggy.app / demo1234 · MCP: POST /mcp with Bearer token from /api/eval/token</span>
-        </div></section>
-      )}
+        </nav>
+      </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 340px", gap: 18, maxWidth: 1200, margin: "0 auto", padding: "0 22px 30px" }} className="layout">
-        <section style={card}>
-          <div style={{ height: "58vh", overflowY: "auto", paddingRight: 6 }}>
-            {msgs.map((m, i) => m.role === "tool" ? (
-              <div key={i} style={{ fontFamily: "monospace", fontSize: 12, background: "#17142e", border: "1px solid #3b3670", borderRadius: 10, padding: "7px 10px", margin: "6px 0", color: m.tool.status === "error" ? "#fca5a5" : "#a5b4fc" }}>
-                🔧 {m.tool.name}({JSON.stringify(m.tool.args)}) {m.tool.status === "error" ? "→ ⚠️ " + m.tool.error : "→ ✓"}
+      <div className="wrap layout">
+        <main id="main" tabIndex={-1}>
+          {view === "chat" && (
+            <section className="card" role="tabpanel" id="panel-chat" aria-labelledby="tab-chat">
+              <h2 className="sr-only">{t.chat}</h2>
+              <div className="chat-log" role="log" aria-live="polite" aria-label={t.chat}>
+                {msgs.map((m, i) =>
+                  m.role === "tool" ? (
+                    <div key={i} className={`tool-trace${m.tool.status === "error" ? " error" : ""}`}>
+                      🔧 {m.tool.name}({JSON.stringify(m.tool.args)}){" "}
+                      {m.tool.status === "error" ? "→ ⚠️ " + m.tool.error : "→ ✓"}
+                    </div>
+                  ) : (
+                    <div key={i} className={`msg-row ${m.role}`}>
+                      <div className={`msg ${m.role}`} dangerouslySetInnerHTML={{ __html: renderBold(m.text || "") }} />
+                    </div>
+                  ),
+                )}
+                {busy && (
+                  <div aria-live="polite">
+                    <p className="muted">{t.thinking}</p>
+                    <div className="skeleton" style={{ width: "55%", height: 42 }} aria-hidden="true" />
+                  </div>
+                )}
+                <div ref={bottom} />
+              </div>
+              <div className="suggestions">
+                {suggestions.map((s) => (
+                  <button key={s} type="button" className="chip" onClick={() => send(s)}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+              <form
+                className="chat-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  send(input);
+                }}
+              >
+                <label className="sr-only" htmlFor="chat-input">
+                  {t.placeholder}
+                </label>
+                <input
+                  id="chat-input"
+                  ref={inputRef}
+                  className="inp"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder={t.placeholder}
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={voice}
+                  aria-label={t.voice}
+                  aria-pressed={listening}
+                  title={t.voice}
+                >
+                  {listening ? "🔴" : "🎤"}
+                </button>
+                <button type="submit" className="btn btn-amber" disabled={busy}>
+                  {t.send}
+                </button>
+              </form>
+              <p className="small muted" style={{ marginBottom: 0 }}>
+                <label>
+                  <input type="checkbox" checked={voiceReply} onChange={(e) => setVoiceReply(e.target.checked)} /> 🔊{" "}
+                  {t.speakReplies}
+                </label>{" "}
+                · {t.shortcutsHint}
+              </p>
+            </section>
+          )}
+
+          {view === "browse" && (
+            <section role="tabpanel" id="panel-browse" aria-labelledby="tab-browse">
+              <h2 className="sr-only">{t.browse}</h2>
+              <form
+                className="card filters"
+                aria-label={t.browse}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  loadBrowse();
+                }}
+              >
+                <label className="field search-field">
+                  {t.search}
+                  <input
+                    className="inp"
+                    type="search"
+                    value={filters.query}
+                    onChange={(e) => setFilters({ ...filters, query: e.target.value })}
+                    placeholder="biryani, dosa, pizza…"
+                  />
+                </label>
+                <label className="field">
+                  {t.cuisine}
+                  <select
+                    className="inp"
+                    value={filters.cuisine}
+                    onChange={(e) => setFilters({ ...filters, cuisine: e.target.value })}
+                  >
+                    <option value="">{t.allCuisines}</option>
+                    {CUISINES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  {t.city}
+                  <select
+                    className="inp"
+                    value={filters.city}
+                    onChange={(e) => setFilters({ ...filters, city: e.target.value })}
+                  >
+                    {CITIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  {t.maxPrice}
+                  <select
+                    className="inp"
+                    value={filters.maxPrice}
+                    onChange={(e) => setFilters({ ...filters, maxPrice: e.target.value })}
+                  >
+                    <option value="">{t.anyPrice}</option>
+                    {[150, 250, 350, 500, 800].map((p) => (
+                      <option key={p} value={p}>
+                        ≤ ₹{p}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  {t.minRating}
+                  <select
+                    className="inp"
+                    value={filters.minRating}
+                    onChange={(e) => setFilters({ ...filters, minRating: e.target.value })}
+                  >
+                    <option value="">{t.anyRating}</option>
+                    {[4, 4.3, 4.5].map((r) => (
+                      <option key={r} value={r}>
+                        ★ {r}+
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>
+                    <input
+                      type="checkbox"
+                      checked={filters.vegOnly}
+                      onChange={(e) => setFilters({ ...filters, vegOnly: e.target.checked })}
+                    />{" "}
+                    🟢 {t.vegOnly}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() =>
+                      setFilters({
+                        query: "",
+                        cuisine: "",
+                        city: profile.city,
+                        maxPrice: "",
+                        minRating: "",
+                        vegOnly: false,
+                      })
+                    }
+                  >
+                    {t.clearFilters}
+                  </button>
+                </label>
+              </form>
+
+              {browse.loading ? (
+                <div className="grid" aria-busy="true" aria-label={t.loading}>
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="card skeleton-card" aria-hidden="true">
+                      <div className="skeleton" style={{ width: "70%", height: 22 }} />
+                      <div className="skeleton" style={{ width: "45%" }} />
+                      <div className="skeleton" style={{ width: "90%" }} />
+                      <div className="skeleton" style={{ width: "40%", height: 38 }} />
+                    </div>
+                  ))}
+                </div>
+              ) : browse.error ? (
+                <div className="card state-box error-box" role="alert">
+                  <span className="big" aria-hidden="true">
+                    ⚠️
+                  </span>
+                  <p>{browse.error}</p>
+                  <button type="button" className="btn" onClick={loadBrowse}>
+                    {t.retry}
+                  </button>
+                </div>
+              ) : browse.list.length === 0 ? (
+                <div className="card state-box">
+                  <span className="big" aria-hidden="true">
+                    🍽️
+                  </span>
+                  <p>{t.noResults}</p>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      setFilters({
+                        query: "",
+                        cuisine: "",
+                        city: profile.city,
+                        maxPrice: "",
+                        minRating: "",
+                        vegOnly: false,
+                      })
+                    }
+                  >
+                    {t.clearFilters}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <p className="muted" aria-live="polite">
+                    {browse.list.length} {t.results} · {filters.city} · {profile.diet}
+                    {profile.allergens.length ? ` · 🚫 ${profile.allergens.join(", ")}` : ""}
+                  </p>
+                  <div className="grid">
+                    {browse.list.map((r) => (
+                      <article key={r.id} className="card rest-card">
+                        <div className="row-between">
+                          <h3>{r.name}</h3>
+                          <button
+                            type="button"
+                            className="heart"
+                            aria-pressed={isFav("restaurants", r.id)}
+                            aria-label={`${isFav("restaurants", r.id) ? t.favRemove : t.favAdd}: ${r.name}`}
+                            onClick={() => toggleFav("restaurants", r)}
+                          >
+                            {isFav("restaurants", r.id) ? "♥" : "♡"}
+                          </button>
+                        </div>
+                        <p className="muted small" style={{ margin: 0 }}>
+                          {r.cuisine} · {r.city} · {"₹".repeat(r.price_band || 1)}
+                        </p>
+                        <p className="small" style={{ margin: 0 }}>
+                          ★ {r.rating} · ⏱ {r.eta_minutes} {t.etaMin} · 🛡️ {r.dishes_safe_for_you}/{r.dishes_total}{" "}
+                          {t.safeDishes}
+                          {r.cheapest_safe_dish_inr != null && (
+                            <>
+                              {" "}
+                              · {t.fromPrice} ₹{r.cheapest_safe_dish_inr}
+                            </>
+                          )}
+                        </p>
+                        {r.top_dishes?.length > 0 && (
+                          <p className="muted small" style={{ margin: 0 }}>
+                            {r.top_dishes.map((d: any) => `${d.name} ₹${d.price_inr}`).join(" · ")}
+                          </p>
+                        )}
+                        <div className="spacer" />
+                        <button type="button" className="btn btn-amber" onClick={() => openRestaurant(r)}>
+                          {t.viewMenu}
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          {view === "favourites" && (
+            <section role="tabpanel" id="panel-favourites" aria-labelledby="tab-favourites">
+              <h2 className="sr-only">{t.favourites}</h2>
+              {favourites.restaurants.length === 0 && favourites.dishes.length === 0 ? (
+                <div className="card state-box">
+                  <span className="big" aria-hidden="true">
+                    ♡
+                  </span>
+                  <p>{t.noFavourites}</p>
+                  <button type="button" className="btn btn-amber" onClick={() => setView("browse")}>
+                    🍽️ {t.browse}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {favourites.restaurants.length > 0 && (
+                    <>
+                      <h3>{t.favRestaurants}</h3>
+                      <div className="grid">
+                        {favourites.restaurants.map((r) => (
+                          <article key={r.id} className="card rest-card">
+                            <div className="row-between">
+                              <h3>{r.name}</h3>
+                              <button
+                                type="button"
+                                className="heart"
+                                aria-pressed={true}
+                                aria-label={`${t.favRemove}: ${r.name}`}
+                                onClick={() => toggleFav("restaurants", r)}
+                              >
+                                ♥
+                              </button>
+                            </div>
+                            <p className="muted small" style={{ margin: 0 }}>
+                              {r.cuisine} · {r.city} · ★ {r.rating}
+                            </p>
+                            <div className="spacer" />
+                            <button type="button" className="btn btn-amber" onClick={() => openRestaurant(r)}>
+                              {t.viewMenu}
+                            </button>
+                          </article>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {favourites.dishes.length > 0 && (
+                    <div className="card" style={{ marginTop: 18 }}>
+                      <h3>{t.favDishes}</h3>
+                      {favourites.dishes.map((d) => (
+                        <DishRow
+                          key={d.id}
+                          dish={d}
+                          t={t}
+                          adding={addingId === d.id}
+                          fav={true}
+                          onAdd={() => addDish(d)}
+                          onFav={() => toggleFav("dishes", d)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
+          {view === "orders" && (
+            <section role="tabpanel" id="panel-orders" aria-labelledby="tab-orders">
+              <h2>{t.orderHistory}</h2>
+              {orderHistory.length === 0 ? (
+                <div className="card state-box">
+                  <span className="big" aria-hidden="true">
+                    📦
+                  </span>
+                  <p>{t.noOrders}</p>
+                  <button type="button" className="btn btn-amber" onClick={() => setView("chat")}>
+                    🧞 {t.chat}
+                  </button>
+                </div>
+              ) : (
+                orderHistory.map((o) => (
+                  <article key={o.order_id} className="card">
+                    <div className="row-between">
+                      <h3 style={{ margin: 0 }}>{o.restaurant_name}</h3>
+                      <span className="badge badge-safe">{String(o.status || "").replaceAll("_", " ")}</span>
+                    </div>
+                    <p className="muted small">
+                      {t.placedOn}: {o.placed_at ? new Date(o.placed_at).toLocaleString() : "—"} · ₹{o.total_inr} ·{" "}
+                      {o.items?.length || 0} {t.items}
+                      {o.delivery_address ? ` · 📍 ${o.delivery_address}` : ""}
+                    </p>
+                    <ul className="small" style={{ margin: "6px 0", paddingLeft: 18 }}>
+                      {(o.items || []).map((i: any) => (
+                        <li key={i.dish_id}>
+                          {i.name} × {i.quantity} — ₹{i.line_total_inr}
+                        </li>
+                      ))}
+                    </ul>
+                    {o.timeline && (
+                      <p className="small muted" aria-label={t.tracking}>
+                        {o.timeline
+                          .map((s: any) => `${s.done ? "●" : "○"} ${s.step.replaceAll("_", " ")}`)
+                          .join("  →  ")}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      onClick={async () => {
+                        try {
+                          const updated = await trackOrder(o.order_id);
+                          toast("info", `${updated.restaurant_name}: ${String(updated.status).replaceAll("_", " ")}`);
+                        } catch (e: any) {
+                          toast("error", e.message);
+                        }
+                      }}
+                    >
+                      {t.refresh}
+                    </button>
+                  </article>
+                ))
+              )}
+            </section>
+          )}
+
+          {view === "profile" && (
+            <section className="card" role="tabpanel" id="panel-profile" aria-labelledby="tab-profile">
+              <h2>{t.profile}</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  applyProfile();
+                }}
+              >
+                <div className="form-grid">
+                  <label className="field">
+                    {t.name}
+                    <input
+                      className="inp"
+                      value={profile.name || ""}
+                      onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+                      autoComplete="name"
+                    />
+                  </label>
+                  <label className="field">
+                    {t.diet}
+                    <select
+                      className="inp"
+                      value={profile.diet}
+                      onChange={(e) => setProfile({ ...profile, diet: e.target.value })}
+                    >
+                      <option value="veg">Vegetarian</option>
+                      <option value="jain">Jain</option>
+                      <option value="eggetarian">Eggetarian</option>
+                      <option value="nonveg">Non-veg</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    {t.city}
+                    <select
+                      className="inp"
+                      value={profile.city}
+                      onChange={(e) => setProfile({ ...profile, city: e.target.value })}
+                    >
+                      {CITIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    {t.budget}
+                    <input
+                      className="inp"
+                      type="number"
+                      min={1}
+                      value={profile.budget}
+                      onChange={(e) => setProfile({ ...profile, budget: Number(e.target.value) })}
+                    />
+                  </label>
+                  <label className="field">
+                    {t.language}
+                    <select className="inp" value={lang} onChange={(e) => changeLang(e.target.value as Lang)}>
+                      {LANGS.map((l) => (
+                        <option key={l.code} value={l.code}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    {t.address}
+                    <input
+                      className="inp"
+                      value={profile.address || ""}
+                      onChange={(e) => setProfile({ ...profile, address: e.target.value })}
+                      autoComplete="street-address"
+                    />
+                  </label>
+                </div>
+                <fieldset style={{ border: "none", padding: 0, margin: "16px 0 0" }}>
+                  <legend className="muted">{t.allergens}</legend>
+                  <div className="allergen-row">
+                    {ALLERGENS.map((a) => (
+                      <button
+                        key={a}
+                        type="button"
+                        className="chip"
+                        aria-pressed={profile.allergens.includes(a)}
+                        onClick={() => toggleAllergen(a)}
+                      >
+                        {profile.allergens.includes(a) ? "🚫 " : ""}
+                        {a}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                <button type="submit" className="btn btn-green" style={{ marginTop: 18 }}>
+                  {t.save}
+                </button>
+                <p className="small muted">
+                  Demo login: demo@twiggy.app / demo1234 · MCP: POST /mcp with Bearer token from /api/eval/token
+                </p>
+              </form>
+            </section>
+          )}
+        </main>
+
+        <aside aria-label={t.cart}>
+          <section className="card" aria-labelledby="cart-heading">
+            <h2 id="cart-heading" style={{ fontSize: 18 }}>
+              🛒 {t.cart}
+            </h2>
+            {!cart?.items?.length ? (
+              <div className="state-box" style={{ padding: "18px 8px" }}>
+                <span className="big" aria-hidden="true">
+                  🛒
+                </span>
+                <p>{t.empty}</p>
+                <button type="button" className="btn btn-small" onClick={() => setView("browse")}>
+                  🍽️ {t.browse}
+                </button>
               </div>
             ) : (
-              <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", margin: "8px 0" }}>
-                <div style={{ maxWidth: "82%", padding: "11px 15px", borderRadius: 16, lineHeight: 1.5, whiteSpace: "pre-wrap",
-                  background: m.role === "user" ? "#f59e0b" : "#26224a", color: m.role === "user" ? "#1c1005" : "#f5f3ff" }}
-                  dangerouslySetInnerHTML={{ __html: (m.text || "").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>") }} />
-              </div>
-            ))}
-            {busy && <div style={{ opacity: .7 }}>{t.thinking}</div>}
-            <div ref={bottom} />
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "10px 0" }}>
-            {suggestions.map(s => <button key={s} onClick={() => send(s)} style={chip}>{s}</button>)}
-          </div>
-          <form onSubmit={e => { e.preventDefault(); send(input); }} style={{ display: "flex", gap: 8 }}>
-            <input value={input} onChange={e => setInput(e.target.value)} placeholder={t.placeholder} style={{ ...inp, flex: 1, padding: "13px 15px", fontSize: 16 }} />
-            <button type="button" onClick={voice} style={btn("#312e4d")} title="Voice ordering">🎤</button>
-            <button style={btn("#f59e0b")}>{t.send}</button>
-          </form>
-        </section>
+              <>
+                {cart.items.map((i: any) => (
+                  <div key={i.dish_id} className="row-between" style={{ marginTop: 8 }}>
+                    <span>
+                      {i.name} × {i.quantity}
+                      <br />
+                      <small className="muted">
+                        {i.dish_id} · {i.veg_type} · 🌶{i.spice_level}
+                      </small>
+                    </span>
+                    <b>₹{i.line_total_inr}</b>
+                  </div>
+                ))}
+                <hr style={{ borderColor: "#3b3670" }} />
+                <Row k="Subtotal" v={cart.subtotal_inr} />
+                <Row k="Delivery" v={cart.delivery_fee_inr} />
+                <Row k="Taxes (5%)" v={cart.taxes_inr} />
+                <div className="row-between" style={{ fontSize: 18, marginTop: 8 }}>
+                  <b>{t.total}</b>
+                  <b>₹{cart.total_inr}</b>
+                </div>
+                <p className="muted">
+                  📍 {cart.restaurant_name} · ETA ~{cart.eta_minutes} min
+                </p>
+                {confirmation && (
+                  <button type="button" className="btn btn-green btn-block" onClick={confirmOrder} disabled={busy}>
+                    {confirmation.requires_high_value_confirmation
+                      ? `⚠️ Confirm ₹${cart.total_inr} order (above ₹2,000)`
+                      : `✅ ${t.confirm} · ₹${cart.total_inr}`}
+                  </button>
+                )}
+                <button type="button" className="btn btn-small" style={{ marginTop: 10 }} onClick={clearCart}>
+                  🗑 {t.clearCart}
+                </button>
+              </>
+            )}
+          </section>
 
-        <aside>
-          <section style={card}>
-            <b>🛒 {t.cart}</b>
-            {!cart?.items?.length ? <p style={{ opacity: .7 }}>{t.empty}</p> : <>
-              {cart.items.map((i: any) => <div key={i.dish_id} style={{ display: "flex", justifyContent: "space-between", marginTop: 8 }}>
-                <span>{i.name} × {i.quantity}<br /><small style={{ opacity: .65 }}>{i.dish_id} · {i.veg_type} · 🌶{i.spice_level}</small></span><b>₹{i.line_total_inr}</b></div>)}
-              <hr style={{ borderColor: "#3b3670" }} />
-              <Row k="Subtotal" v={cart.subtotal_inr} /><Row k="Delivery" v={cart.delivery_fee_inr} /><Row k="Taxes (5%)" v={cart.taxes_inr} />
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 18, marginTop: 8 }}><b>Total</b><b>₹{cart.total_inr}</b></div>
-              <p style={{ opacity: .75 }}>📍 {cart.restaurant_name} · ETA ~{cart.eta_minutes} min</p>
-              {confirmation && <button onClick={confirmOrder} disabled={busy} style={{ ...btn("#16a34a"), width: "100%", padding: 13, fontSize: 16 }}>
-                {confirmation.requires_high_value_confirmation ? `⚠️ Confirm ₹${cart.total_inr} order (above ₹2,000)` : `✅ Confirm order · ₹${cart.total_inr}`}</button>}
-            </>}
+          {order && (
+            <section className="card" aria-labelledby="tracking-heading">
+              <h2 id="tracking-heading" style={{ fontSize: 18 }}>
+                📦 {t.tracking}
+              </h2>
+              <p className="muted">
+                {order.restaurant_name} · ₹{order.total_inr} · <b>{order.status}</b>
+              </p>
+              {order.timeline.map((s: any) => (
+                <div
+                  key={s.step}
+                  style={{ opacity: s.done ? 1 : 0.55, margin: "5px 0" }}
+                  aria-current={s.done ? "step" : undefined}
+                >
+                  {s.done ? "●" : "○"} {s.step.replaceAll("_", " ")}
+                </div>
+              ))}
+              <button type="button" className="btn btn-small" style={{ marginTop: 10 }} onClick={trackCurrent}>
+                {t.refresh}
+              </button>
+            </section>
+          )}
+
+          {why && (
+            <section className="card small" style={{ lineHeight: 1.7 }} aria-label={t.why}>
+              <b>
+                💡 {t.why} — {why.dish.name}
+              </b>
+              {why.breakdown.map((b: any) => (
+                <div key={b.label} className="row-between">
+                  <span className="muted">{b.label}</span>
+                  <b>{b.value}</b>
+                </div>
+              ))}
+              <div style={{ marginTop: 6 }}>
+                {"🌶".repeat(why.dish.spice_level)}
+                <span style={{ opacity: 0.35 }}>{"🌶".repeat(5 - why.dish.spice_level)}</span> · {why.dish.veg_type} · ₹
+                {why.dish.price_inr}
+              </div>
+            </section>
+          )}
+
+          {audit.length > 0 && (
+            <section className="card small" style={{ lineHeight: 1.7, borderColor: "#16a34a" }} aria-label={t.audit}>
+              <b>{t.audit}</b>
+              {audit.map((a, i) => (
+                <div key={i}>{a}</div>
+              ))}
+            </section>
+          )}
+
+          <section className="card small" style={{ lineHeight: 1.6 }}>
+            {usual && (
+              <p>
+                ⭐ {t.usual}:{" "}
+                <button type="button" className="chip" onClick={() => send("order " + usual)}>
+                  {usual}
+                </button>
+              </p>
+            )}
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={async () => {
+                const items = cart?.items || [];
+                const link = location.origin + "/?group=" + btoa(JSON.stringify(items));
+                try {
+                  await navigator.clipboard.writeText(link);
+                  toast("success", `${t.copied}: ${link}`);
+                } catch {
+                  toast("info", link);
+                }
+              }}
+            >
+              {t.group}
+            </button>
+            <p className="muted">🎤 {t.voice}: tap mic, speak in your language. Replies can be spoken back.</p>
           </section>
-          {order && <section style={{ ...card, marginTop: 16 }}>
-            <b>📦 {t.tracking}</b>
-            <p style={{ opacity: .8 }}>{order.restaurant_name} · ₹{order.total_inr} · <b>{order.status}</b></p>
-            {order.timeline.map((t: any) => <div key={t.step} style={{ opacity: t.done ? 1 : .4, margin: "5px 0" }}>{t.done ? "●" : "○"} {t.step.replaceAll("_", " ")}</div>)}
-            <button onClick={track} style={{ ...btn("#312e4d"), marginTop: 10 }}>{t.refresh}</button>
-          </section>}
-          {why && <section style={{ ...card, marginTop: 16, fontSize: 13, lineHeight: 1.7 }}>
-            <b>💡 {t.why} — {why.dish.name}</b>
-            {why.breakdown.map((b: any) => <div key={b.label} style={{ display:"flex", justifyContent:"space-between" }}><span style={{opacity:.75}}>{b.label}</span><b>{b.value}</b></div>)}
-            <div style={{ marginTop:6 }}>{"🌶".repeat(why.dish.spice_level)}<span style={{opacity:.3}}>{"🌶".repeat(5-why.dish.spice_level)}</span> · {why.dish.veg_type} · ₹{why.dish.price_inr}</div>
-          </section>}
-          {audit.length > 0 && <section style={{ ...card, marginTop: 16, fontSize: 13, lineHeight: 1.7, borderColor:"#16a34a" }}>
-            <b>{t.audit}</b>{audit.map((a,i) => <div key={i}>{a}</div>)}
-          </section>}
-          <section style={{ ...card, marginTop: 16, fontSize: 13, lineHeight: 1.6 }}>
-            {usual && <p>⭐ {t.usual}: <button style={chip} onClick={() => send("order " + usual)}>{usual}</button></p>}
-            <button style={btn("#312e4d")} onClick={() => { const items = cart?.items || []; const link = location.origin + "/?group=" + btoa(JSON.stringify(items));
-              navigator.clipboard?.writeText(link); alert(link); }}>{t.group}</button>
-            <p style={{opacity:.75}}>🎤 Voice: tap mic, speak in your language. Replies can be spoken back.</p>
-          </section>
-          <section style={{ ...card, marginTop: 16, fontSize: 13, lineHeight: 1.6 }}>
+
+          <section className="card small" style={{ lineHeight: 1.6 }}>
             <b>🔌 Use from any AI assistant</b>
-            <p style={{ opacity: .8 }}>MCP endpoint <code>/mcp</code> (Streamable HTTP). Get a token: <code>POST /api/eval/token</code>, then connect Claude Desktop / Cursor / MCP Inspector with Bearer auth. Tools: search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order, cancel_order.</p>
+            <p className="muted">
+              MCP endpoint <code>/mcp</code> (Streamable HTTP). Get a token: <code>POST /api/eval/token</code>, then
+              connect Claude Desktop / Cursor / MCP Inspector with Bearer auth. Tools: search_restaurants, get_menu,
+              add_to_cart, view_cart, preview_order, place_order, track_order, cancel_order.
+            </p>
           </section>
         </aside>
       </div>
-      <style>{`@media (max-width: 860px){ .layout{grid-template-columns:1fr !important} }`}</style>
-    </main>
+
+      <footer className="wrap site-footer">
+        <nav aria-label="Footer">
+          <a href="/api/openapi.json">{t.docs}</a>
+          <a href="/metrics">📊 {t.metrics}</a>
+          <a href="/api/health">{t.health}</a>
+          <a href="/manifest.webmanifest">PWA manifest</a>
+        </nav>
+        <p>
+          {t.shortcutsHint} · 🛡️ Genie Guard: allergens &amp; diet enforced in code, never by prompt · ₹0 —
+          deterministic agent, no LLM API calls.
+        </p>
+      </footer>
+
+      {modal && (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeModal();
+          }}
+        >
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+            <div className="modal-head">
+              <div>
+                <h2 id="menu-title">{modal.restaurant.name}</h2>
+                <p className="muted small" style={{ margin: "4px 0 0" }}>
+                  {modal.restaurant.cuisine} · {modal.restaurant.city} · ★ {modal.restaurant.rating} · {t.openHours}{" "}
+                  {modal.restaurant.open_hours} · ⏱ {modal.restaurant.eta_minutes} {t.etaMin}
+                </p>
+                <p className="small" style={{ margin: "6px 0 0" }}>
+                  <span className="badge badge-safe">
+                    🛡️ {modal.restaurant.dishes_safe_for_you}/{modal.restaurant.dishes_total} {t.safeDishes}
+                  </span>
+                  <span className="badge">
+                    {profile.diet}
+                    {profile.allergens.length ? ` · 🚫 ${profile.allergens.join(", ")}` : ""}
+                  </span>
+                </p>
+              </div>
+              <div style={{ display: "flex", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="heart"
+                  aria-pressed={isFav("restaurants", modal.restaurant.id)}
+                  aria-label={`${isFav("restaurants", modal.restaurant.id) ? t.favRemove : t.favAdd}: ${modal.restaurant.name}`}
+                  onClick={() => toggleFav("restaurants", modal.restaurant)}
+                >
+                  {isFav("restaurants", modal.restaurant.id) ? "♥" : "♡"}
+                </button>
+                <button
+                  type="button"
+                  ref={modalCloseRef}
+                  className="btn btn-small"
+                  onClick={closeModal}
+                  aria-label={t.close}
+                >
+                  ✕ {t.close}
+                </button>
+              </div>
+            </div>
+            <h3 style={{ marginBottom: 0 }}>{t.fullMenu}</h3>
+            {modal.loading ? (
+              <div aria-busy="true" aria-label={t.loading}>
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="skeleton" style={{ height: 52, margin: "12px 0" }} aria-hidden="true" />
+                ))}
+              </div>
+            ) : modal.error ? (
+              <div className="state-box error-box" role="alert">
+                <span className="big" aria-hidden="true">
+                  ⚠️
+                </span>
+                <p>{modal.error}</p>
+                <button type="button" className="btn" onClick={() => openRestaurant(modal.restaurant)}>
+                  {t.retry}
+                </button>
+              </div>
+            ) : modal.dishes.length === 0 ? (
+              <div className="state-box">
+                <span className="big" aria-hidden="true">
+                  🍽️
+                </span>
+                <p>{t.noResults}</p>
+              </div>
+            ) : (
+              modal.dishes.map((d) => (
+                <DishRow
+                  key={d.id}
+                  dish={{ ...d, restaurant_name: modal.restaurant.name }}
+                  t={t}
+                  adding={addingId === d.id}
+                  fav={isFav("dishes", d.id)}
+                  onAdd={() => addDish(d)}
+                  onFav={() => toggleFav("dishes", { ...d, restaurant_name: modal.restaurant.name })}
+                />
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="toasts" aria-live="polite" aria-atomic="false">
+        {toasts.map((x) => (
+          <div key={x.id} className={`toast ${x.kind}`} role={x.kind === "error" ? "alert" : "status"}>
+            <span aria-hidden="true">{x.kind === "success" ? "✅" : x.kind === "error" ? "⚠️" : "ℹ️"}</span>
+            <span className="toast-body">{x.text}</span>
+            {x.action && (
+              <button
+                type="button"
+                className="btn btn-small btn-amber"
+                onClick={() => {
+                  x.action!.run();
+                  dismissToast(x.id);
+                }}
+              >
+                {x.action.label}
+              </button>
+            )}
+            <button type="button" className="toast-close" aria-label={t.close} onClick={() => dismissToast(x.id)}>
+              ✕
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
-const card: React.CSSProperties = { background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.14)", borderRadius: 18, padding: 18, backdropFilter: "blur(8px)" };
-const inp: React.CSSProperties = { background: "#17142e", color: "#fff", border: "1px solid #3b3670", borderRadius: 10, padding: "8px 10px", marginLeft: 6 };
-const chip: React.CSSProperties = { background: "#312e4d", color: "#e0e7ff", border: "1px solid #4c4685", borderRadius: 999, padding: "7px 13px", cursor: "pointer", marginRight: 6, marginTop: 6 };
-const btn = (bg: string): React.CSSProperties => ({ background: bg, color: bg === "#f59e0b" ? "#1c1005" : "#fff", border: "none", borderRadius: 12, padding: "11px 18px", fontWeight: 700, cursor: "pointer" });
-function Row({ k, v }: any) { return <div style={{ display: "flex", justifyContent: "space-between", opacity: .85 }}><span>{k}</span><span>₹{v}</span></div>; }
+
+function Row({ k, v }: { k: string; v: number }) {
+  return (
+    <div className="row-between muted">
+      <span>{k}</span>
+      <span>₹{v}</span>
+    </div>
+  );
+}
+
+/** One dish with diet/allergen safety badges vs the user's profile. */
+function DishRow({
+  dish,
+  t,
+  adding,
+  fav,
+  onAdd,
+  onFav,
+}: {
+  dish: any;
+  t: Record<string, string>;
+  adding: boolean;
+  fav: boolean;
+  onAdd: () => void;
+  onFav: () => void;
+}) {
+  const safe = dish.safe_for_you !== false;
+  return (
+    <div className="dish-row">
+      <div>
+        <b>{dish.name}</b> <span className="muted">₹{dish.price_inr}</span>
+        {dish.restaurant_name && <span className="muted small"> · {dish.restaurant_name}</span>}
+        <div>
+          <span className={`badge ${safe ? "badge-safe" : "badge-blocked"}`}>
+            {safe ? `🛡️ ${t.safe}` : `🚫 ${t.blocked}`}
+          </span>
+          <span className={`badge badge-${dish.veg_type}`}>
+            {dish.veg_type === "veg" ? `🟢 ${t.veg}` : dish.veg_type === "egg" ? `🟡 ${t.egg}` : `🔴 ${t.nonveg}`}
+          </span>
+          {dish.jain_friendly && <span className="badge">{t.jainFriendly}</span>}
+          {dish.allergens?.length > 0 && (
+            <span className="badge badge-blocked">
+              {t.contains}: {dish.allergens.join(", ")}
+            </span>
+          )}
+          <span className="badge">🌶{dish.spice_level}/5</span>
+          <span className="badge">★ {dish.rating}</span>
+          <span className="badge">⏱ {dish.prep_minutes} min</span>
+        </div>
+        {!safe && dish.guardrail && (
+          <p className="small" style={{ color: "var(--red)", margin: "4px 0 0" }}>
+            {dish.guardrail}
+          </p>
+        )}
+      </div>
+      <div className="dish-actions">
+        <button
+          type="button"
+          className="heart"
+          aria-pressed={fav}
+          aria-label={`${fav ? t.favRemove : t.favAdd}: ${dish.name}`}
+          onClick={onFav}
+        >
+          {fav ? "♥" : "♡"}
+        </button>
+        <button
+          type="button"
+          className={`btn btn-small ${safe ? "btn-amber" : ""}`}
+          onClick={onAdd}
+          disabled={adding}
+          aria-label={`${t.add} ${dish.name}`}
+          title={safe ? undefined : dish.guardrail}
+        >
+          {adding ? "…" : `+ ${t.add}`}
+        </button>
+      </div>
+    </div>
+  );
+}

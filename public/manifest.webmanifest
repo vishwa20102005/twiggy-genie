@@ -1,0 +1,17 @@
+{
+  "background_color": "#0f1020",
+  "description": "Twiggy commerce backend + MCP server + Genie web agent. Guardrails in code: allergens, diet, confirmation before ordering.",
+  "display": "standalone",
+  "icons": [
+    { "purpose": "any", "sizes": "192x192", "src": "/icon-192.png", "type": "image/png" },
+    { "purpose": "any", "sizes": "512x512", "src": "/icon-512.png", "type": "image/png" },
+    { "purpose": "maskable", "sizes": "512x512", "src": "/icon-512.png", "type": "image/png" },
+    { "purpose": "any", "sizes": "any", "src": "/icon.svg", "type": "image/svg+xml" }
+  ],
+  "lang": "en",
+  "name": "Twiggy Genie — order food from any AI assistant, over MCP",
+  "scope": "/",
+  "short_name": "Twiggy Genie",
+  "start_url": "/",
+  "theme_color": "#1b1035"
+}
