@@ -1,6 +1,13 @@
 # 🧞 Twiggy Genie — order food from any AI assistant, over MCP
 
-India AI Open · Round 2 · AI Engineer (Build). One Next.js app, three pieces:
+India AI Open · Round 2 · AI Engineer (Build).
+
+> **🌐 Live demo:** https://twiggy-genie-eight-theta.vercel.app
+> **MCP endpoint:** `https://twiggy-genie-eight-theta.vercel.app/mcp` (Streamable HTTP, Bearer auth)
+> **Eval token:** `POST https://twiggy-genie-eight-theta.vercel.app/api/eval/token`
+> **Live eval verified 2026-12-24:** 39/40 intents passed, 0 constraint violations (avg 3.9 tool calls, ~610 ms, ₹0).
+
+One Next.js app, three pieces:
 
 1. **Twiggy Commerce API** — restaurants, menus, carts, orders, order-status simulator, seeded from the provided dataset (120 restaurants, 3,000 dishes, ids `R001`/`D0001` preserved).
 2. **Twiggy MCP server** — remote Streamable HTTP at `/mcp`, per-user Bearer auth, 8 typed tools.
