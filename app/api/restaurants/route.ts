@@ -1,8 +1,17 @@
+import { searchRestaurants } from "@/lib/commerce";
+import { beginRequest, errorResponse, json, queryParams, requireUser, validate } from "@/lib/http";
+import { restaurantsQuerySchema } from "@/lib/schemas";
 
-import { searchRestaurants } from "@/lib/commerce"; import { json, requireUser, errorResponse } from "@/lib/http";
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 export async function GET(req: Request) {
-  try { const u = requireUser(req); const q = Object.fromEntries(new URL(req.url).searchParams);
-    return json(searchRestaurants(u, { ...q, max_price: q.max_price ? Number(q.max_price) : undefined, limit: q.limit ? Number(q.limit) : undefined }));
-  } catch (e) { return errorResponse(e); }
+  const ctx = beginRequest(req);
+  try {
+    const u = requireUser(req);
+    const q = validate(restaurantsQuerySchema, queryParams(req));
+    return json(searchRestaurants(u, q), 200, ctx);
+  } catch (e) {
+    return errorResponse(e, ctx);
+  }
 }

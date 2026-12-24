@@ -1,4 +1,18 @@
+import { signup } from "@/lib/auth";
+import { beginRequest, body, errorResponse, json, validate } from "@/lib/http";
+import { signupSchema } from "@/lib/schemas";
+import { clientIp, enforceRateLimit, RATE_LIMITS } from "@/lib/ratelimit";
 
-import { signup } from "@/lib/auth"; import { json, body, errorResponse } from "@/lib/http";
 export const runtime = "nodejs";
-export async function POST(req: Request) { try { return json(signup(await body(req)), 201); } catch (e) { return errorResponse(e); } }
+export const dynamic = "force-dynamic";
+
+export async function POST(req: Request) {
+  const ctx = beginRequest(req);
+  try {
+    const rateHeaders = enforceRateLimit("AUTH", clientIp(req), RATE_LIMITS.authPerMinute, ctx.request_id);
+    const input = validate(signupSchema, await body(req));
+    return json(signup(input), 201, ctx, rateHeaders);
+  } catch (e) {
+    return errorResponse(e, ctx);
+  }
+}
