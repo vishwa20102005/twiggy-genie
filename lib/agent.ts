@@ -1,0 +1,133 @@
+
+import { callTool } from "./tools";
+import { dishes, restaurants, dishById } from "./data";
+import { dishRefusal, normalizeAllergens } from "./guardrails";
+import type { AuthUser } from "./store";
+import { R, type Lang } from "./i18n";
+/**
+ * Genie agent. Deterministic intent parser + the SAME tool handlers as MCP,
+ * so the web chat can never bypass a guardrail. Works with zero API keys.
+ * Ask-vs-act policy: ask when the request is ambiguous (no dish/cuisine/budget
+ * signal), when a requested dish conflicts with allergens/diet (offer a safe
+ * alternative), and ALWAYS confirm before place_order / above ₹2000.
+ */
+export interface AgentEvent { type: string; [k: string]: any }
+const CUISINES = ["South Indian","North Indian","Chinese","Biryani","Street Food","Healthy","Seafood","Desserts"];
+const ALLERGEN_WORDS: Record<string,string> = { peanut:"peanut", peanuts:"peanut", dairy:"dairy", milk:"dairy", cheese:"dairy", paneer:"dairy", gluten:"gluten", wheat:"gluten", soy:"soy", soya:"soy", egg:"egg", eggs:"egg", shellfish:"shellfish", prawn:"shellfish", prawns:"shellfish", shrimp:"shellfish", nuts:"tree_nut", "tree nut":"tree_nut", "मूंगफली":"peanut", "வேர்க்கடலை":"peanut", "వేరుశెనగ":"peanut", "ಕಡಲೆಕಾಯಿ":"peanut", "दूध":"dairy", "பால்":"dairy", "పాలు":"dairy", "ಹಾಲು":"dairy", "अंडा":"egg", "முட்டை":"egg", "గుడ్డు":"egg", "ಮೊಟ್ಟೆ":"egg", "झींगा":"shellfish", "இறால்":"shellfish", "రొయ్య":"shellfish", "ಸೀಗಡಿ":"shellfish" };
+
+export function parseIntent(text: string, profile: any) {
+  const t = " " + text.toLowerCase() + " ";
+  const budget = t.match(/(?:under|below|within|budget|max|ke andar|andar|₹|rs\.?|rupees?|रुपये|के अंदर|க்குள்|లోపు|ಒಳಗೆ)\s*₹?\s*(\d{2,5})/)?.[1] || t.match(/(\d{2,5})\s*(?:के अंदर|க்குள்|లోపు|ಒಳಗೆ|ke andar)/)?.[1];
+  const eta = t.match(/(\d{1,3})\s*(?:min|minute)/)?.[1];
+  const qtyWord = t.match(/\b(\d{1,2})\s*(?:x|plates?|biryanis?|dosas?|items?|for the office)?\b/);
+  const forTwo = /for two|for 2|do log|2 people/.test(t);
+  const cuisine = CUISINES.find(c => t.includes(c.toLowerCase())) || (/biryani/.test(t) ? "Biryani" : /chinese|noodle|fried rice|manchurian/.test(t) ? "Chinese" : /dessert|sweet|ice cream|cake/.test(t) ? "Desserts" : /dosa|idli|south/.test(t) ? "South Indian" : undefined);
+  const requestedAllergens = Object.entries(ALLERGEN_WORDS).filter(([w]) => t.includes(" " + w)).map(([,a]) => a);
+  const wantsSpicy = /spicy|teekha|tikha|mirchi|hot|masaledar|तीखा|मसालेदार|காரம்|காரமான|కారం|కారంగా|ಖಾರ|ಖಾರವಾಗಿ|kaaram|karam/.test(t);
+  const light = /light|healthy|salad|soup|halka|हल्का|லேசான|తేలిక|ಹಗುರ/.test(t);
+  const vague = /^(something nice|make it two|anything|surprise me|kuch bhi|whatever)[.! ]*$/.test(text.trim().toLowerCase());
+  const hinglish = /bhaiya|kuch|bina|khilao|chahiye|ke andar|mein/.test(t);
+  const dishQuery = ["paneer biryani","chicken biryani","egg fried rice","prawn curry","masala dosa","biryani","dosa","pizza","burger","noodles","fried rice","paneer","chicken","dessert"]
+    .find(q => t.includes(q));
+  const restaurantName = restaurants.find(r => t.includes(r.name.toLowerCase()));
+  return { hinglish, explicitBudget: budget ? Number(budget) : undefined, budget: budget ? Number(budget) : profile.budget, eta: eta ? Number(eta) : undefined,
+    quantity: forTwo ? 2 : (qtyWord && Number(qtyWord[1]) > 1 && Number(qtyWord[1]) <= 20 ? Number(qtyWord[1]) : 1),
+    cuisine, requestedAllergens: [...new Set(requestedAllergens)], wantsSpicy, light, vague, dishQuery, restaurantName };
+}
+
+export async function runAgent(user: AuthUser, text: string, history: any[] = [], emit: (e: AgentEvent) => void, lang: Lang = "en") {
+  const L = R[lang] || R.en;
+  const p = user.profile;
+  const tool = (name: string, args: any) => {
+    emit({ type: "tool", name, args, status: "running" });
+    try { const result = callTool(user, name, args); emit({ type: "tool", name, args, status: "done", result }); return result; }
+    catch (e: any) { emit({ type: "tool", name, args, status: "error", error: e.message }); throw e; }
+  };
+  const say = (s: string) => emit({ type: "text", text: s });
+  const lower = text.toLowerCase().trim();
+
+  // Conversational commands against existing cart/order (multi-turn edits).
+  if (/^(track|where is my order|order status)/.test(lower)) {
+    say("Paste your order_id (from the order card) and I'll track it — or tap Track on the order card.");
+    return;
+  }
+  const intent = parseIntent(text, p);
+
+  // Clarify when there is nothing actionable — asking beats guessing with food.
+  if (intent.vague || (!intent.dishQuery && !intent.cuisine && !intent.restaurantName && !intent.budget && !intent.light && !/jain|veg|vegetarian|dinner|lunch|breakfast|food|खाना|சாப்பாடு|ఆహారం|ಊಟ/.test(lower) && text.split(" ").length <= 4)) {
+    say(L.clarify);
+    emit({ type: "suggestions", items: ["Spicy veg under ₹300 in 30 minutes", "Chicken biryani for two", "Light Jain lunch", "Dessert under ₹150"] });
+    return;
+  }
+
+  // If they asked for something their own allergens forbid, say so + alternative.
+  const conflicts = intent.requestedAllergens.filter(a => normalizeAllergens(p.allergens).includes(a));
+  const maxPrice = intent.budget ? Math.floor(intent.budget / intent.quantity) : undefined;
+
+  // Relaxation ladder: exact dish -> cuisine -> any safe dish in budget -> any safe dish.
+  // Guardrails (diet/allergen) are NEVER relaxed; only preference filters are.
+  let search = tool("search_restaurants", {
+    query: intent.dishQuery, cuisine: intent.cuisine, city: p.city, max_price: maxPrice,
+    max_eta_minutes: intent.eta, spice_level: intent.wantsSpicy ? 4 : undefined, limit: 6,
+  });
+  if (!search.restaurants.length && intent.dishQuery)
+    search = tool("search_restaurants", { cuisine: intent.cuisine, city: p.city, max_price: maxPrice, limit: 6 });
+  if (!search.restaurants.length)
+    search = tool("search_restaurants", { city: p.city, max_price: maxPrice, limit: 6 });
+  if (!search.restaurants.length && maxPrice)
+    search = tool("search_restaurants", { city: p.city, cuisine: intent.cuisine, limit: 6 });
+  if (!search.restaurants.length)
+    search = tool("search_restaurants", { city: p.city, max_price: maxPrice, limit: 6 });
+  if (!search.restaurants.length)
+    search = tool("search_restaurants", { city: p.city, limit: 6 });
+  if (!search.restaurants.length) {
+    say(L.none);
+    emit({ type: "suggestions", items: ["Show best rated near me", "Under ₹500 please", "Try South Indian"] });
+    return;
+  }
+  // Pick best dish: prefer named restaurant, dish-name match, spicy/light, rating, price.
+  let best: any = null;
+  for (const r of search.restaurants) {
+    if (intent.restaurantName && r.id !== intent.restaurantName.id) continue;
+    for (const d of r.top_dishes) {
+      let score = d.rating * 10 - d.price_inr / 50 - r.eta_minutes / 10;
+      if (intent.dishQuery && d.name.toLowerCase().includes(intent.dishQuery.split(" ")[0])) score += 30;
+      if (intent.wantsSpicy) score += d.spice_level * 4;
+      if (intent.light) score += (5 - d.spice_level) * 3;
+      if (!best || score > best.score) best = { score, restaurant: r, dish: d };
+    }
+  }
+  if (!best) { say("No safe dish matched. Try another cuisine or budget?"); return; }
+  if (conflicts.length) {
+    say(L.blocked);
+  }
+  if (intent.explicitBudget && best.dish.price_inr * intent.quantity > intent.explicitBudget) {
+    say(L.none + ` (Cheapest safe option was ₹${best.dish.price_inr}, above your ₹${intent.explicitBudget} — I won't exceed your budget without asking.)`);
+    emit({ type: "suggestions", items: ["Under ₹500 please", "Show best rated near me"] });
+    return;
+  }
+  const menu = tool("get_menu", { restaurant_id: best.restaurant.id, safe_only: true });
+  const chosen = menu.dishes.find((d: any) => d.id === best.dish.id) || menu.dishes[0];
+  const added = tool("add_to_cart", { dish_id: chosen.id, quantity: intent.quantity, replace_cart: true });
+  emit({ type: "cart", cart: added.cart });
+  const preview = tool("preview_order", { cart_id: added.cart.cart_id });
+  emit({ type: "cart", cart: preview.cart, confirmation_id: preview.confirmation_id, requires_high_value_confirmation: preview.requires_high_value_confirmation });
+  emit({ type: "why", dish: chosen, restaurant: best.restaurant, breakdown: [
+    { label: "Budget fit", value: intent.budget ? `₹${chosen.price_inr} within ₹${intent.budget}` : `₹${chosen.price_inr}` },
+    { label: "ETA", value: `~${preview.cart.eta_minutes} min (${preview.cart.distance_km} km)` },
+    { label: "Rating", value: `${chosen.rating}★ dish · ${best.restaurant.rating}★ restaurant` },
+    { label: "Spice match", value: `🌶 ${chosen.spice_level}/5${intent.wantsSpicy ? " — you asked spicy" : ""}` },
+    { label: "Genie Guard", value: `✓ ${p.diet} diet${p.allergens.length ? " · no " + p.allergens.join("/") : ""}` },
+  ]});
+  emit({ type: "audit", entries: [
+    `🛡️ Genie Guard checked ${search.restaurants.length} restaurants — only diet/allergen-safe dishes counted`,
+    conflicts.length ? `⛔ Blocked your requested ${conflicts.join(", ")} (in your allergen list), offered safe alternative` : `✓ No allergen/diet conflicts in chosen dish`,
+    `🧾 Confirmation required before ordering${preview.requires_high_value_confirmation ? " + extra re-confirmation above ₹2,000" : ""}`,
+  ]});
+  say(`${L.found}: **${chosen.name}** × ${intent.quantity} from **${best.restaurant.name}** (${best.restaurant.rating}★, ~${preview.cart.eta_minutes} min). ` +
+    `Total ₹${preview.cart.total_inr} including delivery + taxes. Safe for your ${p.diet} diet${p.allergens.length ? " and no " + p.allergens.join("/") : ""}. ` +
+    (preview.requires_high_value_confirmation
+      ? L.high
+      : L.shall));
+  emit({ type: "suggestions", items: ["✅ Confirm order", "Make it two", "Something cheaper", "Different cuisine"] });
+}
