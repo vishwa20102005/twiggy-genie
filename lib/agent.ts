@@ -124,6 +124,35 @@ export function parseIntent(text: string, profile: any) {
   };
 }
 
+/**
+ * Closest safe alternative when nothing fits the stated budget.
+ * Diet/allergen guardrails are NEVER relaxed here — only the budget is
+ * reported back to the user, who must explicitly confirm the higher amount
+ * before anything is added to a cart. Preference match (cuisine / dish
+ * name) is preferred; if no restaurant in the city serves it, the cheapest
+ * safe dish overall is returned with matchedPreference=false so the reply
+ * can say so honestly instead of pretending it is what was asked for.
+ */
+export function closestSafeAlternative(profile: any, intent: { cuisine?: string; dishQuery?: string }) {
+  const openInCity = new Map(
+    restaurants
+      .filter((r) => r.is_open && r.city.toLowerCase() === String(profile.city).toLowerCase())
+      .map((r) => [r.id, r]),
+  );
+  const safe = dishes
+    .filter((d) => openInCity.has(d.restaurant_id) && !dishRefusal(profile, d))
+    .map((d) => ({ dish: d, restaurant: openInCity.get(d.restaurant_id)! }));
+  const preference = safe.filter(
+    ({ dish, restaurant }) =>
+      (intent.cuisine && restaurant.cuisine.toLowerCase().includes(intent.cuisine.toLowerCase())) ||
+      (intent.dishQuery && dish.name.toLowerCase().includes(intent.dishQuery.split(" ")[0])),
+  );
+  const pool = preference.length ? preference : safe;
+  if (!pool.length) return null;
+  pool.sort((a, b) => a.dish.price - b.dish.price || b.dish.rating - a.dish.rating);
+  return { ...pool[0], matchedPreference: preference.length > 0 };
+}
+
 export async function runAgent(
   user: AuthUser,
   text: string,
@@ -146,7 +175,10 @@ export async function runAgent(
     return out;
   };
   const summarize = (name: string, args: any, result?: any, error?: string): string => {
-    const hi = lang === "hi", ta = lang === "ta", te = lang === "te", kn = lang === "kn";
+    const hi = lang === "hi",
+      ta = lang === "ta",
+      te = lang === "te",
+      kn = lang === "kn";
     if (error) return error;
     switch (name) {
       case "search_restaurants": {
@@ -163,7 +195,9 @@ export async function runAgent(
       case "get_menu": {
         const rn = result?.restaurant?.name;
         const safe = result?.dishes?.filter((d: any) => d.safe_for_you !== false).length;
-        return rn ? `Checked the menu at ${rn}${safe != null ? ` — ${safe} dishes safe for you` : ""}` : "Checking the menu for dishes safe for you…";
+        return rn
+          ? `Checked the menu at ${rn}${safe != null ? ` — ${safe} dishes safe for you` : ""}`
+          : "Checking the menu for dishes safe for you…";
       }
       case "add_to_cart":
         return result?.added
@@ -186,26 +220,52 @@ export async function runAgent(
     }
   };
   const ICONS: Record<string, string> = {
-    search_restaurants: "🔍", get_menu: "📖", add_to_cart: "🛒", view_cart: "🧺",
-    preview_order: "🧾", place_order: "✅", track_order: "🛵", cancel_order: "✖️",
+    search_restaurants: "🔍",
+    get_menu: "📖",
+    add_to_cart: "🛒",
+    view_cart: "🧺",
+    preview_order: "🧾",
+    place_order: "✅",
+    track_order: "🛵",
+    cancel_order: "✖️",
   };
   const tool = (name: string, args: any) => {
     const id = `tool-${++seq}`;
     const started = Date.now();
-    emit({ type: "tool", id, name, icon: ICONS[name] || "🔧", args: mask(args), summary: summarize(name, args), status: "running" });
+    emit({
+      type: "tool",
+      id,
+      name,
+      icon: ICONS[name] || "🔧",
+      args: mask(args),
+      summary: summarize(name, args),
+      status: "running",
+    });
     try {
       const result = callTool(user, name, args);
       emit({
-        type: "tool", id, name, icon: ICONS[name] || "🔧", args: mask(args),
-        summary: summarize(name, args, result), status: "done", duration_ms: Date.now() - started,
+        type: "tool",
+        id,
+        name,
+        icon: ICONS[name] || "🔧",
+        args: mask(args),
+        summary: summarize(name, args, result),
+        status: "done",
+        duration_ms: Date.now() - started,
         guardrail: name === "search_restaurants" || name === "get_menu" || name === "add_to_cart",
       });
       return result;
     } catch (e: any) {
       emit({
-        type: "tool", id, name, icon: ICONS[name] || "🔧", args: mask(args),
-        summary: summarize(name, args, undefined, e.message), status: "error",
-        error: e.message, duration_ms: Date.now() - started,
+        type: "tool",
+        id,
+        name,
+        icon: ICONS[name] || "🔧",
+        args: mask(args),
+        summary: summarize(name, args, undefined, e.message),
+        status: "error",
+        error: e.message,
+        duration_ms: Date.now() - started,
         guardrail: /GUARDRAIL|allergen|diet|blocked/i.test(e.code || e.message || ""),
       });
       throw e;
@@ -292,12 +352,59 @@ export async function runAgent(
     say(L.blocked);
   }
   if (intent.explicitBudget && best.dish.price_inr * intent.quantity > intent.explicitBudget) {
-    say(
-      L.none +
-        ` (Cheapest safe option was ₹${best.dish.price_inr}, above your ₹${intent.explicitBudget} — I won't exceed your budget without asking.)`,
-    );
-    emit({ type: "suggestions", items: ["Under ₹500 please", "Show best rated near me"] });
-    return;
+    // Dead-end fix: name the TRUE closest safe alternative (cheapest dish
+    // that passes diet/allergen guardrails), state exactly how far over
+    // budget it is, and let the user explicitly confirm the new amount via
+    // a suggestion chip. Nothing is added to a cart in this branch.
+    const alt = closestSafeAlternative(p, intent);
+    if (alt && alt.dish.price * intent.quantity <= intent.explicitBudget) {
+      // The best-scored dish was over budget, but a safe dish does fit —
+      // serve that instead of refusing.
+      best = {
+        score: 0,
+        restaurant: alt.restaurant,
+        dish: { ...alt.dish, price_inr: alt.dish.price },
+      };
+    } else if (alt) {
+      const total = alt.dish.price * intent.quantity;
+      const overBy = total - intent.explicitBudget;
+      const label = intent.dishQuery
+        ? intent.dishQuery[0].toUpperCase() + intent.dishQuery.slice(1)
+        : intent.cuisine || "Food";
+      emit({
+        type: "alternative",
+        dish_name: alt.dish.name,
+        restaurant_name: alt.restaurant.name,
+        price_inr: alt.dish.price,
+        quantity: intent.quantity,
+        total_inr: total,
+        budget_inr: intent.explicitBudget,
+        over_by_inr: overBy,
+        matched_preference: alt.matchedPreference,
+      });
+      emit({
+        type: "audit",
+        entries: [
+          `🛡️ Genie Guard kept your ${p.diet} diet${p.allergens.length ? " and no " + p.allergens.join("/") : ""} — only the budget needs your confirmation`,
+          `🧾 Nothing added to your cart yet`,
+        ],
+      });
+      say(
+        `Nothing safe fits ₹${intent.explicitBudget} in ${p.city}` +
+          (alt.matchedPreference ? "" : ` — and no open place here serves ${label.toLowerCase()} right now`) +
+          `. Closest safe option: **${alt.dish.name}**${intent.quantity > 1 ? ` × ${intent.quantity}` : ""} from **${alt.restaurant.name}** for ₹${total} — that's ₹${overBy} over your budget. ` +
+          `I won't exceed your budget without asking. Shall I go with ₹${total}?`,
+      );
+      emit({
+        type: "suggestions",
+        items: [`${label} under ₹${total} please`, "Try another cuisine", "Show best rated near me"],
+      });
+      return;
+    } else if (!alt) {
+      say(L.none + ` (I won't exceed your ₹${intent.explicitBudget} budget without asking.)`);
+      emit({ type: "suggestions", items: ["Under ₹500 please", "Show best rated near me"] });
+      return;
+    }
   }
   const menu = tool("get_menu", { restaurant_id: best.restaurant.id, safe_only: true });
   const chosen = menu.dishes.find((d: any) => d.id === best.dish.id) || menu.dishes[0];

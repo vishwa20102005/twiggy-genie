@@ -235,8 +235,11 @@ against the live deployment:
 
 Honest failure: intent #34, "a dessert under 150" (Hyderabad, tree-nut
 allergy) — no safe dish exists under ₹150 there, so Genie refuses to exceed
-the budget and asks instead of silently ordering a ₹325 dish. We count it
-as a task failure rather than hiding it. The first run was 30/40; the fixes
+the budget and asks instead of silently ordering a pricier dish. Since
+2026-12-25 it names the true closest safe alternative (cheapest
+diet/allergen-safe dish, exact amount over budget) and offers a one-tap
+explicit-confirmation chip; nothing is carted until the user confirms the
+higher amount. We still count it as a task failure rather than hiding it. The first run was 30/40; the fixes
 were a search relaxation ladder (preference filters relax, guardrails never
 do), Jain/actionable-keyword detection, and explicit-budget refusal. The
 eval script exits non-zero on any guardrail violation or < 95% success.

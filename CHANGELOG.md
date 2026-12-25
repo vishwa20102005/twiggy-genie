@@ -7,6 +7,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Closest-safe-alternative fallback (2026-12-25): when nothing safe fits the
+  stated budget, Genie now names the true cheapest diet/allergen-safe dish,
+  the exact amount over budget, and a one-tap explicit-confirmation chip —
+  instead of a dead end. Guardrails are never relaxed and nothing is added
+  to a cart until the user confirms the higher amount. Regression test added
+  (27/27 tests; evals stay 39/40 with 0 constraint violations — intent #34
+  remains an honest failure because no cart is created pre-confirmation).
 - Dedicated `/login` page: login/signup tabs (diet, allergens, city, budget),
   one-click demo, show/hide password, remember-me session, nav user chip +
   logout, multilingual (en/hi/ta/te/kn); passwords upgraded to salted scrypt.
