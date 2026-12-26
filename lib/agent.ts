@@ -324,6 +324,29 @@ export async function runAgent(
         confirmation_id: preview.confirmation_id,
         requires_high_value_confirmation: preview.requires_high_value_confirmation,
       });
+      // Refresh "Why this dish?" for the new dish so the panel never
+      // describes the previous cart after a follow-up switch.
+      const whyRestaurant = preview.cart.restaurant_id ? restaurantById.get(preview.cart.restaurant_id) : undefined;
+      emit({
+        type: "why",
+        dish: added.added,
+        restaurant: whyRestaurant
+          ? { name: whyRestaurant.name, rating: whyRestaurant.rating, cuisine: whyRestaurant.cuisine }
+          : { name: preview.cart.restaurant_name, rating: added.added.rating },
+        breakdown: [
+          { label: "Price", value: `₹${added.added.price_inr} each · total ₹${preview.cart.total_inr}` },
+          { label: "ETA", value: `~${preview.cart.eta_minutes} min (${preview.cart.distance_km} km)` },
+          {
+            label: "Rating",
+            value: `${added.added.rating}★ dish${whyRestaurant ? ` · ${whyRestaurant.rating}★ restaurant` : ""}`,
+          },
+          { label: "Spice match", value: `🌶 ${added.added.spice_level}/5` },
+          {
+            label: "Genie Guard",
+            value: `✓ ${p.diet} diet${p.allergens.length ? " · no " + p.allergens.join("/") : ""}`,
+          },
+        ],
+      });
       emit({
         type: "audit",
         entries: [

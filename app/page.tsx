@@ -339,7 +339,7 @@ export default function Home() {
             setUsual(e.dish.name);
           }
           if (e.type === "audit") setAudit(e.entries);
-          if (e.type === "alternative") setAlternative(e);
+          if (e.type === "alternative") { setAlternative(e); setWhy(null); }
         }
       }
     } catch (e: any) {
@@ -1355,7 +1355,7 @@ export default function Home() {
                 <b>₹{alternative.over_by_inr}</b>
               </div>
               <p className="muted" style={{ margin: "6px 0 0" }}>
-                Nothing is in your cart yet — tap the suggestion below only if ₹{alternative.total_inr} works for you.
+                This dish is not in your cart yet — tap the suggestion below only if ₹{alternative.total_inr} works for you.
               </p>
             </section>
           )}
