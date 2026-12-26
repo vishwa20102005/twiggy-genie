@@ -74,6 +74,7 @@ export default function Home() {
   ]);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<any>(null);
+  const [alternative, setAlternative] = useState<any>(null);
   const [audit, setAudit] = useState<string[]>([]);
   const [usual, setUsual] = useState("");
   const [voiceReply, setVoiceReply] = useState(false);
@@ -294,7 +295,7 @@ export default function Home() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: auth(tok),
-        body: JSON.stringify({ message: text, lang: useLang }),
+        body: JSON.stringify({ message: text, lang: useLang, cart_id: cart?.cart_id }),
       });
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
@@ -327,6 +328,7 @@ export default function Home() {
             }
           }
           if (e.type === "cart") {
+            setAlternative(null);
             setCart(e.cart);
             if (e.confirmation_id) setConfirmation(e);
           }
@@ -337,6 +339,7 @@ export default function Home() {
             setUsual(e.dish.name);
           }
           if (e.type === "audit") setAudit(e.entries);
+          if (e.type === "alternative") setAlternative(e);
         }
       }
     } catch (e: any) {
@@ -1332,6 +1335,28 @@ export default function Home() {
                 <span style={{ opacity: 0.35 }}>{"🌶".repeat(5 - why.dish.spice_level)}</span> · {why.dish.veg_type} · ₹
                 {why.dish.price_inr}
               </div>
+            </section>
+          )}
+
+
+          {alternative && (
+            <section className="card small" style={{ lineHeight: 1.7, borderColor: "#d97706" }} aria-label="Closest safe alternative">
+              <b>🧭 Closest safe alternative</b>
+              <div className="row-between">
+                <span>{alternative.dish_name} × {alternative.quantity} · {alternative.restaurant_name}</span>
+                <b>₹{alternative.total_inr}</b>
+              </div>
+              <div className="row-between">
+                <span className="muted">Your budget</span>
+                <b>₹{alternative.budget_inr}</b>
+              </div>
+              <div className="row-between">
+                <span className="muted">Over budget by</span>
+                <b>₹{alternative.over_by_inr}</b>
+              </div>
+              <p className="muted" style={{ margin: "6px 0 0" }}>
+                Nothing is in your cart yet — tap the suggestion below only if ₹{alternative.total_inr} works for you.
+              </p>
             </section>
           )}
 

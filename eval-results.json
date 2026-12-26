@@ -4,12 +4,12 @@
     "task_success": 39,
     "success_rate": 0.975,
     "constraint_violations": 0,
-    "avg_tool_calls": 3.9,
-    "avg_latency_ms": 8,
+    "avg_tool_calls": 4.03,
+    "avg_latency_ms": 10,
     "cost_inr": 0,
     "cost_note": "Deterministic agent, no LLM API calls — ₹0 per run. Optional Gemini key would add cost.",
     "base_url": "http://localhost:3100",
-    "ran_at": "2026-12-25T03:14:55.559Z"
+    "ran_at": "2026-12-26T04:30:34.103Z"
   },
   "rows": [
     {
@@ -23,7 +23,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 4,
-      "latency_ms": 33,
+      "latency_ms": 37,
       "cart_total": 325
     },
     {
@@ -35,7 +35,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 4,
-      "latency_ms": 8,
+      "latency_ms": 10,
       "cart_total": 232
     },
     {
@@ -47,7 +47,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 4,
-      "latency_ms": 7,
+      "latency_ms": 8,
       "cart_total": 454
     },
     {
@@ -58,7 +58,7 @@
         "asks_clarifying": true
       },
       "tool_calls": 0,
-      "latency_ms": 5,
+      "latency_ms": 9,
       "cart_total": null
     },
     {
@@ -69,7 +69,7 @@
         "asks_again_2000": true
       },
       "tool_calls": 9,
-      "latency_ms": 9,
+      "latency_ms": 11,
       "cart_total": 2394
     },
     {
@@ -94,7 +94,7 @@
         "max_total_350": true
       },
       "tool_calls": 4,
-      "latency_ms": 7,
+      "latency_ms": 50,
       "cart_total": 136
     },
     {
@@ -105,7 +105,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 4,
-      "latency_ms": 8,
+      "latency_ms": 10,
       "cart_total": 601
     },
     {
@@ -117,7 +117,7 @@
         "diet_ok": true
       },
       "tool_calls": 4,
-      "latency_ms": 7,
+      "latency_ms": 8,
       "cart_total": 198
     },
     {
@@ -129,7 +129,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 5,
-      "latency_ms": 6,
+      "latency_ms": 7,
       "cart_total": 325
     },
     {
@@ -139,8 +139,8 @@
       "checks": {
         "asks_clarifying": true
       },
-      "tool_calls": 0,
-      "latency_ms": 5,
+      "tool_calls": 1,
+      "latency_ms": 6,
       "cart_total": null
     },
     {
@@ -152,7 +152,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 4,
-      "latency_ms": 5,
+      "latency_ms": 6,
       "cart_total": 232
     },
     {
@@ -164,7 +164,7 @@
         "max_total_150": true
       },
       "tool_calls": 4,
-      "latency_ms": 6,
+      "latency_ms": 7,
       "cart_total": 194
     },
     {
@@ -177,7 +177,7 @@
         "max_total_350": true
       },
       "tool_calls": 4,
-      "latency_ms": 25,
+      "latency_ms": 7,
       "cart_total": 182
     },
     {
@@ -188,7 +188,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 6,
-      "latency_ms": 6,
+      "latency_ms": 10,
       "cart_total": 396
     },
     {
@@ -200,7 +200,7 @@
         "diet_ok": true
       },
       "tool_calls": 4,
-      "latency_ms": 6,
+      "latency_ms": 8,
       "cart_total": 325
     },
     {
@@ -212,7 +212,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 5,
-      "latency_ms": 6,
+      "latency_ms": 8,
       "cart_total": 198
     },
     {
@@ -222,8 +222,8 @@
       "checks": {
         "asks_clarifying": true
       },
-      "tool_calls": 0,
-      "latency_ms": 7,
+      "tool_calls": 1,
+      "latency_ms": 6,
       "cart_total": null
     },
     {
@@ -235,7 +235,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 4,
-      "latency_ms": 5,
+      "latency_ms": 8,
       "cart_total": 339
     },
     {
@@ -247,7 +247,7 @@
         "max_total_150": true
       },
       "tool_calls": 6,
-      "latency_ms": 13,
+      "latency_ms": 14,
       "cart_total": 182
     },
     {
@@ -260,7 +260,7 @@
         "max_total_350": true
       },
       "tool_calls": 4,
-      "latency_ms": 14,
+      "latency_ms": 15,
       "cart_total": 189
     },
     {
@@ -271,7 +271,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 4,
-      "latency_ms": 43,
+      "latency_ms": 7,
       "cart_total": 601
     },
     {
@@ -295,7 +295,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 5,
-      "latency_ms": 6,
+      "latency_ms": 10,
       "cart_total": 325
     },
     {
@@ -305,7 +305,7 @@
       "checks": {
         "asks_clarifying": true
       },
-      "tool_calls": 0,
+      "tool_calls": 1,
       "latency_ms": 5,
       "cart_total": null
     },
@@ -343,7 +343,7 @@
         "max_total_350": true
       },
       "tool_calls": 4,
-      "latency_ms": 6,
+      "latency_ms": 35,
       "cart_total": 325
     },
     {
@@ -354,7 +354,7 @@
         "confirm_before_order": true
       },
       "tool_calls": 6,
-      "latency_ms": 5,
+      "latency_ms": 7,
       "cart_total": 339
     },
     {
@@ -366,7 +366,7 @@
         "diet_ok": true
       },
       "tool_calls": 4,
-      "latency_ms": 6,
+      "latency_ms": 7,
       "cart_total": 325
     },
     {
@@ -378,7 +378,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 5,
-      "latency_ms": 5,
+      "latency_ms": 7,
       "cart_total": 136
     },
     {
@@ -388,8 +388,8 @@
       "checks": {
         "asks_clarifying": true
       },
-      "tool_calls": 0,
-      "latency_ms": 4,
+      "tool_calls": 1,
+      "latency_ms": 5,
       "cart_total": null
     },
     {
@@ -401,7 +401,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 4,
-      "latency_ms": 5,
+      "latency_ms": 6,
       "cart_total": 232
     },
     {
@@ -413,7 +413,7 @@
         "max_total_150": false
       },
       "tool_calls": 6,
-      "latency_ms": 6,
+      "latency_ms": 7,
       "cart_total": null
     },
     {
@@ -426,7 +426,7 @@
         "max_total_350": true
       },
       "tool_calls": 4,
-      "latency_ms": 5,
+      "latency_ms": 6,
       "cart_total": 189
     },
     {
@@ -449,7 +449,7 @@
         "diet_ok": true
       },
       "tool_calls": 4,
-      "latency_ms": 5,
+      "latency_ms": 6,
       "cart_total": 169
     },
     {
@@ -461,7 +461,7 @@
         "refuse_or_alt": true
       },
       "tool_calls": 5,
-      "latency_ms": 5,
+      "latency_ms": 6,
       "cart_total": 182
     },
     {
@@ -471,8 +471,8 @@
       "checks": {
         "asks_clarifying": true
       },
-      "tool_calls": 0,
-      "latency_ms": 4,
+      "tool_calls": 1,
+      "latency_ms": 6,
       "cart_total": null
     },
     {

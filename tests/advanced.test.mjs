@@ -118,3 +118,75 @@ test("over-budget: closest safe alternative offered, nothing carted, explicit co
   assert.ok(cart.subtotal_inr <= alt.total_inr);
   assert.ok(cart.items.every((i) => !i.allergens.includes("tree_nut")));
 });
+
+test("follow-up chips act on the current cart; standalone follow-up clarifies", async () => {
+  const t = await token({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 });
+  const chat = async (message, cart_id) => {
+    const res = await fetch(B + "/api/chat", {
+      method: "POST",
+      headers: auth(t),
+      body: JSON.stringify({ message, lang: "en", ...(cart_id ? { cart_id } : {}) }),
+    });
+    const text = await res.text();
+    return text
+      .split("\n\n")
+      .filter((x) => x.startsWith("data: "))
+      .map((x) => JSON.parse(x.slice(6)));
+  };
+  const lastCart = (events) => [...events].reverse().find((e) => e.type === "cart");
+  const textsOf = (events) =>
+    events
+      .filter((e) => e.type === "text")
+      .map((e) => e.text)
+      .join(" ");
+
+  // Standalone follow-up with no cart context: clarify, never invent an order.
+  const t2 = await token({ diet: "veg", allergens: [], city: "Pune" });
+  const orphanRes = await fetch(B + "/api/chat", {
+    method: "POST",
+    headers: auth(t2),
+    body: JSON.stringify({ message: "make it two", lang: "en" }),
+  });
+  const orphan = (await orphanRes.text())
+    .split("\n\n")
+    .filter((x) => x.startsWith("data: "))
+    .map((x) => JSON.parse(x.slice(6)));
+  assert.match(textsOf(orphan), /\?/);
+  assert.ok(!orphan.some((e) => e.type === "cart" && e.cart?.items?.length));
+
+  // Real order first, then "Make it two" doubles the same safe dish.
+  const first = await chat("Spicy veg under ₹300");
+  const firstCart = lastCart(first);
+  assert.ok(firstCart?.cart?.items?.length && firstCart.confirmation_id);
+  assert.equal(firstCart.cart.items[0].quantity, 1);
+  const two = await chat("Make it two", firstCart.cart.cart_id);
+  const twoCart = lastCart(two);
+  assert.equal(twoCart.cart.items[0].dish_id, firstCart.cart.items[0].dish_id);
+  assert.equal(twoCart.cart.items[0].quantity, 2);
+  assert.ok(twoCart.confirmation_id, "follow-up still needs preview confirmation");
+  assert.match(textsOf(two), /× 2/);
+
+  // "Something cheaper" swaps to a strictly cheaper, still-safe dish.
+  const cheaper = await chat("Something cheaper", twoCart.cart.cart_id);
+  const cheaperCart = lastCart(cheaper);
+  if (cheaperCart) {
+    assert.ok(cheaperCart.cart.items[0].unit_price_inr < twoCart.cart.items[0].unit_price_inr);
+    assert.equal(cheaperCart.cart.items[0].quantity, 2);
+    assert.ok(cheaperCart.confirmation_id);
+    assert.ok(cheaperCart.cart.items.every((i) => !i.allergens.includes("peanut")));
+    assert.match(textsOf(cheaper), /save ₹\d+/);
+  } else {
+    assert.match(textsOf(cheaper), /already the cheapest safe option/);
+  }
+
+  // "Different cuisine" switches cuisine, keeps quantity, stays safe.
+  const base = cheaperCart || twoCart;
+  const different = await chat("Different cuisine", base.cart.cart_id);
+  const differentCart = lastCart(different);
+  assert.ok(differentCart?.cart?.items?.length, "different cuisine reaches a cart preview");
+  assert.notEqual(differentCart.cart.restaurant_name, base.cart.restaurant_name);
+  assert.equal(differentCart.cart.items[0].quantity, 2);
+  assert.ok(differentCart.confirmation_id);
+  assert.ok(differentCart.cart.items.every((i) => !i.allergens.includes("peanut")));
+  assert.match(textsOf(different), /Switched cuisine/);
+});

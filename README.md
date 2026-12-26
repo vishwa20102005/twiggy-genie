@@ -47,7 +47,7 @@ check cannot.
 | **Product UI** | Chat · Browse · Favourites · Orders · Profile tabs, full-menu modal (guardrail-blocked adds explain why), favourites + order history + profile editing persisted in localStorage, toasts/skeletons/empty + error states, keyboard shortcuts (`/` chat, `Esc` close), accessible landmarks/focus, installable PWA (manifest + icons) |
 | **Guardrails** | Allergen + diet enforcement at add/preview/place, signed confirmation ids, ₹2,000 high-value re-ask, closed-restaurant refusal, prompt-injection sanitization — all in code ([`lib/guardrails.ts`](lib/guardrails.ts)) |
 | **Backend** | zod validation on every REST/MCP input, one typed error envelope, structured JSON logs with request ids, in-memory rate limits, security/cache headers, `/api/health`, `/api/metrics` + `/metrics` dashboard, `/api/openapi.json`, repository layer with a documented Postgres swap |
-| **Quality** | ESLint + strict TypeScript + Prettier, dataset validation, 23 HTTP/MCP integration tests, 40-intent eval harness, GitHub Actions CI on every push/PR |
+| **Quality** | ESLint + strict TypeScript + Prettier, dataset validation, 28 HTTP/MCP integration tests, 40-intent eval harness, GitHub Actions CI on every push/PR |
 
 ### Round 2 requirements checklist (audited 2026-12-24)
 
@@ -239,7 +239,12 @@ the budget and asks instead of silently ordering a pricier dish. Since
 2026-12-25 it names the true closest safe alternative (cheapest
 diet/allergen-safe dish, exact amount over budget) and offers a one-tap
 explicit-confirmation chip; nothing is carted until the user confirms the
-higher amount. We still count it as a task failure rather than hiding it. The first run was 30/40; the fixes
+higher amount. We still count it as a task failure rather than hiding it.
+Since 2026-12-26 the preview follow-up chips also work multi-turn: "Make it
+two", "Something cheaper" (cheapest safe swap, exact saving stated) and
+"Different cuisine" act on the signed cart the UI already holds, re-running
+guardrails and preview confirmation every time; with no cart they clarify
+instead of inventing an order. The first run was 30/40; the fixes
 were a search relaxation ladder (preference filters relax, guardrails never
 do), Jain/actionable-keyword detection, and explicit-budget refusal. The
 eval script exits non-zero on any guardrail violation or < 95% success.
@@ -250,11 +255,11 @@ eval script exits non-zero on any guardrail violation or < 95% success.
 npm run lint && npm run typecheck        # ESLint (Next core-web-vitals) + strict TS
 npm run validate-data && npm run seed    # dataset integrity + seed summary
 npm run build && npm run start -- -p 3100
-BASE_URL=http://localhost:3100 npm test  # 23 HTTP/MCP integration tests
+BASE_URL=http://localhost:3100 npm test  # 28 HTTP/MCP integration tests
 BASE_URL=http://localhost:3100 npm run eval
 ```
 
-The 21 tests (`tests/backend.test.mjs` × 15, `tests/mcp.test.mjs` × 6)
+The 28 tests (`tests/backend.test.mjs` × 15, `tests/mcp.test.mjs` × 6, `tests/auth.test.mjs` × 3, `tests/advanced.test.mjs` × 4)
 cover health/OpenAPI/metrics, rate-limit headers, CORS, the validation
 error envelope, auth, allergen/diet/Jain/eggetarian/closed-restaurant
 guardrails, injection sanitization, confirmation + high-value + replay
@@ -263,7 +268,7 @@ and the 5-language parser.
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every
 push and pull request: install (`npm ci`, Node 22) → lint → strict
-typecheck → validate-data → build → start server → 21 tests → eval smoke
+typecheck → validate-data → build → start server → 28 tests → eval smoke
 (10 intents on a fresh server so rate-limit buckets reset), uploading
 server logs on failure.
 
@@ -295,7 +300,7 @@ lib/
   repo/                    Catalog/State repository interfaces + in-memory impl
 data/                      restaurants.json · dishes.json · intents.json
 scripts/                   eval.mjs · validate-data.mjs · seed.mjs (--sql for Postgres)
-tests/                     backend.test.mjs · mcp.test.mjs (21 tests)
+tests/                     backend · mcp · auth · advanced (28 tests)
 .github/workflows/ci.yml   CI pipeline
 public/                    PWA manifest + icons
 ```
@@ -343,7 +348,7 @@ public/                    PWA manifest + icons
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Short version: guardrails stay in
 code, the MCP contract stays stable, eval numbers stay honest, and the CI
-gates (lint, typecheck, validate-data, build, 21 tests, eval) must pass.
+gates (lint, typecheck, validate-data, build, 28 tests, eval) must pass.
 Security reports go through [SECURITY.md](SECURITY.md).
 
 ## Changelog

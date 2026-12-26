@@ -63,6 +63,9 @@ export const chatSchema = z.looseObject({
     .max(50)
     .optional(),
   lang: z.preprocess(nullToUndefined, z.enum(["en", "hi", "ta", "te", "kn"]).optional()),
+  // Signed cart id the UI already holds, so follow-ups ("make it two",
+  // "something cheaper") act on the current cart across serverless instances.
+  cart_id: z.preprocess(nullToUndefined, z.string().max(4000).optional()),
 });
 
 /** MCP tool argument schemas, keyed by tool name (see lib/tools.ts). */

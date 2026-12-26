@@ -7,6 +7,19 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Working multi-turn follow-ups (2026-12-26): the preview chips "Make it
+  two", "Something cheaper" and "Different cuisine" now act on the current
+  cart instead of dead-ending in a clarifying question. The UI passes the
+  signed cart id it already holds, so follow-ups work across serverless
+  instances; "cheaper" swaps to the cheapest diet/allergen-safe dish below
+  the current price (same cuisine preferred) and states the exact saving,
+  "different cuisine" picks the best-rated safe dish from another cuisine
+  within the profile budget, and every change re-runs guardrails plus
+  preview confirmation. A standalone follow-up with no cart still asks a
+  clarifying question and never invents an order. The over-budget
+  closest-safe-alternative is now also rendered as a human-readable card
+  (dish, budget, exact overage, "nothing carted yet"). Regression test added
+  (28/28 tests; evals stay 39/40 with 0 constraint violations).
 - Closest-safe-alternative fallback (2026-12-25): when nothing safe fits the
   stated budget, Genie now names the true cheapest diet/allergen-safe dish,
   the exact amount over budget, and a one-tap explicit-confirmation chip —

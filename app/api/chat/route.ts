@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const ctx = beginRequest(req);
   let rateHeaders: Record<string, string>;
-  let input: { message: string; history?: unknown[]; lang?: "en" | "hi" | "ta" | "te" | "kn" };
+  let input: { message: string; history?: unknown[]; lang?: "en" | "hi" | "ta" | "te" | "kn"; cart_id?: string };
   let user;
   try {
     user = requireUser(req);
@@ -28,7 +28,14 @@ export async function POST(req: Request) {
       const send = (e: AgentEvent | { type: string }) =>
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`));
       try {
-        await runAgent(user, input.message, (input.history as unknown[]) || [], send, input.lang || "en");
+        await runAgent(
+          user,
+          input.message,
+          (input.history as unknown[]) || [],
+          send,
+          input.lang || "en",
+          input.cart_id,
+        );
       } catch (e) {
         send({ type: "text", text: "⚠️ " + (e instanceof Error ? e.message : String(e)) });
       }

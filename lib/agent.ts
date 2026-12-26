@@ -1,5 +1,5 @@
 import { callTool } from "./tools";
-import { dishes, restaurants, dishById } from "./data";
+import { dishes, restaurants, dishById, restaurantById } from "./data";
 import { dishRefusal, normalizeAllergens } from "./guardrails";
 import type { AuthUser } from "./store";
 import { R, type Lang } from "./i18n";
@@ -159,6 +159,7 @@ export async function runAgent(
   history: any[] = [],
   emit: (e: AgentEvent) => void,
   lang: Lang = "en",
+  cartId?: string,
 ) {
   const L = R[lang] || R.en;
   const p = user.profile;
@@ -280,6 +281,149 @@ export async function runAgent(
     return;
   }
   const intent = parseIntent(text, p);
+
+  // Multi-turn follow-ups ("Make it two", "Something cheaper",
+  // "Different cuisine") act on the CURRENT cart. The UI passes the signed
+  // cart_id it already holds, so this works even if the request lands on a
+  // fresh serverless instance; the warm per-user cache is the fallback.
+  // With no cart to act on, ask a clarifying question instead of guessing —
+  // a standalone "make it two" must never invent an order. Every change
+  // still goes through the same add_to_cart/preview_order tool handlers, so
+  // diet/allergen guardrails and preview confirmation cannot be bypassed.
+  const followUp = /make it (two|2)|add one more|^one more[.! ]*$/.test(lower)
+    ? "two"
+    : /something cheaper|cheaper option|^cheaper[.! ]*$/.test(lower)
+      ? "cheaper"
+      : /different cuisine|another cuisine|something else|other options?/.test(lower)
+        ? "different"
+        : null;
+  if (followUp && !intent.dishQuery && !intent.explicitBudget) {
+    const current = tool("view_cart", cartId ? { cart_id: cartId } : {}).cart;
+    if (!current?.items?.length) {
+      say(
+        followUp === "two"
+          ? "Two of what? Tell me a dish or cuisine first — for example, \u201cChicken biryani for two\u201d — and I will set the quantity for you."
+          : followUp === "cheaper"
+            ? "Cheaper than what? Order something first, then tap \u201cSomething cheaper\u201d and I will find a safe dish for less. What are you craving?"
+            : "Different from what? Tell me what you are craving first, and I can switch cuisines from there. What sounds good?",
+      );
+      emit({
+        type: "suggestions",
+        items: ["Spicy veg under ₹300 in 30 minutes", "Chicken biryani for two", "Light Jain lunch"],
+      });
+      return;
+    }
+    const item = current.items[0];
+    const currentRestaurant = current.restaurant_id ? restaurantById.get(current.restaurant_id) : undefined;
+    const finish = (added: any, message: string) => {
+      emit({ type: "cart", cart: added.cart });
+      const preview = tool("preview_order", { cart_id: added.cart.cart_id });
+      emit({
+        type: "cart",
+        cart: preview.cart,
+        confirmation_id: preview.confirmation_id,
+        requires_high_value_confirmation: preview.requires_high_value_confirmation,
+      });
+      emit({
+        type: "audit",
+        entries: [
+          `🛡️ Genie Guard re-checked your ${p.diet} diet${p.allergens.length ? " and no " + p.allergens.join("/") : ""} for this change`,
+          `🧾 Confirmation required before ordering${preview.requires_high_value_confirmation ? " + extra re-confirmation above ₹2,000" : ""}`,
+        ],
+      });
+      say(message.replace("{total}", String(preview.cart.total_inr)));
+      emit({
+        type: "suggestions",
+        items: ["✅ Confirm order", "Make it two", "Something cheaper", "Different cuisine"],
+      });
+    };
+    if (followUp === "two") {
+      if (item.quantity >= 2) {
+        const preview = tool("preview_order", { cart_id: current.cart_id });
+        emit({
+          type: "cart",
+          cart: preview.cart,
+          confirmation_id: preview.confirmation_id,
+          requires_high_value_confirmation: preview.requires_high_value_confirmation,
+        });
+        say(
+          `Already **${item.name}** × ${item.quantity} from **${current.restaurant_name}** — total ₹${preview.cart.total_inr} including delivery + taxes. Shall I place this order?`,
+        );
+        emit({ type: "suggestions", items: ["✅ Confirm order", "Something cheaper", "Different cuisine"] });
+        return;
+      }
+      const added = tool("add_to_cart", { dish_id: item.dish_id, quantity: 1, cart_id: current.cart_id });
+      finish(
+        added,
+        `Done — **${item.name}** × 2 from **${current.restaurant_name}**. Total ₹{total} including delivery + taxes, still safe for your ${p.diet} diet${p.allergens.length ? " and no " + p.allergens.join("/") : ""}. Shall I place this order?`,
+      );
+      return;
+    }
+    // Cheaper / different-cuisine: pick from open restaurants in the user's
+    // city, diet/allergen-safe only (dishRefusal), never relaxing guardrails.
+    const openInCity = new Map(
+      restaurants
+        .filter((r) => r.is_open && r.city.toLowerCase() === String(p.city).toLowerCase())
+        .map((r) => [r.id, r]),
+    );
+    const safe = dishes
+      .filter((d) => openInCity.has(d.restaurant_id) && d.id !== item.dish_id && !dishRefusal(p, d))
+      .map((d) => ({ dish: d, restaurant: openInCity.get(d.restaurant_id)! }));
+    if (followUp === "cheaper") {
+      const cheaper = safe.filter(({ dish }) => dish.price < item.unit_price_inr);
+      const sameCuisine = cheaper.filter(
+        ({ restaurant }) => currentRestaurant && restaurant.cuisine === currentRestaurant.cuisine,
+      );
+      const pool = (sameCuisine.length ? sameCuisine : cheaper).sort(
+        (a, b) => a.dish.price - b.dish.price || b.dish.rating - a.dish.rating,
+      );
+      if (!pool.length) {
+        say(
+          `**${item.name}** at ₹${item.unit_price_inr} is already the cheapest safe option I can find in ${p.city} for your ${p.diet} diet${p.allergens.length ? " and no " + p.allergens.join("/") : ""} — I kept your cart unchanged. Shall I place this order?`,
+        );
+        emit({ type: "suggestions", items: ["✅ Confirm order", "Make it two", "Different cuisine"] });
+        return;
+      }
+      const pick = pool[0];
+      const saving = (item.unit_price_inr - pick.dish.price) * item.quantity;
+      const added = tool("add_to_cart", {
+        dish_id: pick.dish.id,
+        quantity: item.quantity,
+        replace_cart: true,
+      });
+      finish(
+        added,
+        `Switched to something cheaper: **${pick.dish.name}**${item.quantity > 1 ? ` × ${item.quantity}` : ""} from **${pick.restaurant.name}** (${pick.restaurant.cuisine}) for ₹${pick.dish.price} each — you save ₹${saving} on the dish. Total ₹{total} including delivery + taxes, still safe for your ${p.diet} diet${p.allergens.length ? " and no " + p.allergens.join("/") : ""}. Shall I place this order?`,
+      );
+      return;
+    }
+    // Different cuisine: best-rated safe dish from another cuisine, within
+    // the profile budget when one is set (falling back to any safe dish).
+    const otherCuisine = safe.filter(
+      ({ restaurant }) => !currentRestaurant || restaurant.cuisine !== currentRestaurant.cuisine,
+    );
+    const budgetCap = p.budget;
+    const withinBudget = budgetCap
+      ? otherCuisine.filter(({ dish }) => dish.price * item.quantity <= budgetCap)
+      : otherCuisine;
+    const pool = (withinBudget.length ? withinBudget : otherCuisine).sort(
+      (a, b) => b.dish.rating - a.dish.rating || a.dish.price - b.dish.price,
+    );
+    if (!pool.length) {
+      say(
+        `I could not find a safe dish from a different cuisine in ${p.city} right now, so I kept **${item.name}** in your cart unchanged. Shall I place this order?`,
+      );
+      emit({ type: "suggestions", items: ["✅ Confirm order", "Make it two", "Something cheaper"] });
+      return;
+    }
+    const pick = pool[0];
+    const added = tool("add_to_cart", { dish_id: pick.dish.id, quantity: item.quantity, replace_cart: true });
+    finish(
+      added,
+      `Switched cuisine${currentRestaurant ? ` from ${currentRestaurant.cuisine}` : ""} to ${pick.restaurant.cuisine}: **${pick.dish.name}**${item.quantity > 1 ? ` × ${item.quantity}` : ""} from **${pick.restaurant.name}** (${pick.dish.rating}★) for ₹${pick.dish.price} each. Total ₹{total} including delivery + taxes, still safe for your ${p.diet} diet${p.allergens.length ? " and no " + p.allergens.join("/") : ""}. Shall I place this order?`,
+    );
+    return;
+  }
 
   // Clarify when there is nothing actionable — asking beats guessing with food.
   if (
